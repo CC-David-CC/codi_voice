@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -225,3 +226,21 @@ class PolicyTests(unittest.TestCase):
             ):
                 self.assertEqual(__main__.main(), 0)
                 self.assertIs(policy.current, before)
+
+    def test_packaged_launcher_resolves_relative_paths(self):
+        from tools.setup import ROOT, launcher
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            command = folder / "codi voice"
+            command.write_text(launcher(ROOT, Path(sys.executable)))
+            command.chmod(0o700)
+            candidate = folder / "test profile.json"
+            candidate.write_text(make(profile="shared"))
+            for args in (
+                ["--check-policy", candidate.name],
+                ["--check-policy=" + candidate.name],
+                ["--check-policy", str(candidate)],
+            ):
+                out = subprocess.check_output([str(command), *args], cwd=folder, text=True)
+                self.assertEqual(json.loads(out)["profile"], "shared")

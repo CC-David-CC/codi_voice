@@ -303,6 +303,22 @@ def python_env():
     )
 
 
+def launcher(app, python):
+    # Resolve a candidate against the caller's directory before entering the
+    # private app directory. Only the validation command accepts a file path.
+    return (
+        "#!/bin/sh\nset -eu\numask 077\nunset PYTHONPATH PYTHONHOME\n"
+        'if [ "$#" = 1 ]; then\n'
+        '    case "$1" in --check-policy=?*) set -- --check-policy "${1#*=}";; esac\n'
+        "fi\n"
+        'if [ "$#" = 2 ] && [ "$1" = --check-policy ]; then\n'
+        '    case "$2" in /*|-*|"") ;; *) set -- "$1" "$PWD/$2";; esac\n'
+        "fi\n"
+        f"cd {shlex.quote(str(app))}\n"
+        f'exec {shlex.quote(str(python))} -s -m codi_voice "$@"\n'
+    )
+
+
 def launchers():
     appdir = DATA.parent / "applications"
     appdir.mkdir(parents=True, exist_ok=True)
@@ -317,12 +333,7 @@ def launchers():
     icon = APP / "codi-voice.svg"
     shutil.copyfile(ROOT / "assets/codi-voice.svg", icon)
     script = BIN / "codi-voice"
-    write_private(
-        script,
-        "#!/bin/sh\nset -eu\numask 077\nunset PYTHONPATH PYTHONHOME\n"
-        f"cd {shlex.quote(str(APP))}\n"
-        f'exec {shlex.quote(str(ENV / "bin/python"))} -s -m codi_voice "$@"\n',
-    )
+    write_private(script, launcher(APP, ENV / "bin/python"))
     script.chmod(0o700)
     for source in (ROOT / "assets").glob("*.desktop.in"):
         entry = source.read_text().replace("@COMMAND@", str(script)).replace("@ICON@", str(icon))

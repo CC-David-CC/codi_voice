@@ -142,3 +142,5 @@ dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10820
 ```
 
 This exercise uses the same recording loop as the app. It checks the WAV headers while the files are still open, then verifies the final sizes, permissions and signal at the beginning, middle and end. It uses a short synthetic phrase by default. The long run used `--fixture` with a separate synthetic four-voice WAV. Allow about 700 MB of temporary space for the long run. The fixture removes its own files at exit. Normal in-app recordings remain in the Recordings folder.
+
+The Ally also ran `--capture --seconds 5420 --mic-only --fixture seven.wav --transcribe 7` on a repeating seven-voice test signal. The WAV contained 5,418.28 seconds of audio in 173,385,004 bytes. Headers, permissions and the start, middle and end checks passed. Processing took 487.2 seconds and produced seven microphone labels and 1,502 lines. This run started on the earlier recording implementation with an explicit count. It checks sustained capture and processing, independent of the separate Nemotron auto-count benchmark.
