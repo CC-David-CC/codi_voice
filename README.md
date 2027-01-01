@@ -118,6 +118,8 @@ Codi can recover interrupted WAVs it marked during recording. It never restarts 
 
 ## Install on Ubuntu
 
+For a fleet or an offline evaluation, see [Build and verify a managed installation](docs/managed-build.md). It uses a reviewed system policy, an administrator-owned release, a component inventory and an operator-signed manifest. The personal setup below keeps the app under your account and installs no system policy.
+
 Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 4.1 GiB plus caches and recordings. A working Vulkan loader is needed even when selecting CPU inference.
 
 Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
@@ -133,7 +135,7 @@ python3 tools/setup.py
 ~/.local/bin/codi-voice --doctor
 ```
 
-Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper and [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
+Run setup as your regular user. It creates an app-specific Python environment using [hash-locked wheels](tools/runtime-requirements.txt), checks model and engine downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper and [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
 
 Upgrading an existing 0.8 installation with the standard Python runtime? Run `python3 tools/setup.py --speech-only` first to build the fixed-device audio client and install verified speech detection and voices. This uses the Ubuntu `libpulse-dev` headers, downloading the development package into a temporary directory if needed. For just the sound client, run `python3 tools/setup.py --audio-only`. The full setup includes both. Use the full setup for Python dependency changes.
 

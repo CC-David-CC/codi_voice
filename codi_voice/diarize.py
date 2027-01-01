@@ -109,8 +109,13 @@ def _cluster(source, stop, progress, count):
         with Path(source).open("rb") as wav:
             # The path and audio stay out of the process arguments. The worker
             # inherits an open seekable file and returns only times and numbers.
+            command = (
+                [sys.executable, "-I", "-B", "-S", str(paths.RELEASE / "bootstrap.py"), "--cluster-worker"]
+                if paths.RELEASE
+                else [sys.executable, "-s", "-m", "codi_voice.diarize"]
+            )
             proc = subprocess.Popen(
-                [sys.executable, "-s", "-m", "codi_voice.diarize", str(count)],
+                [*command, str(count)],
                 cwd=Path(__file__).resolve().parents[1],
                 stdin=wav,
                 stdout=subprocess.PIPE,

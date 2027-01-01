@@ -107,7 +107,9 @@ def gui():
     class Codi(Gtk.Application):
         def __init__(self):
             super().__init__(
-                application_id="io.github.ccdavidcc.CodiVoice" + (".Shared" if shared else ""),
+                application_id="io.github.ccdavidcc.CodiVoice"
+                + (".Managed" if paths.RELEASE else "")
+                + (".Shared" if shared else ""),
                 flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
             )
             self.window = None

@@ -1,0 +1,74 @@
+{
+  "glslc": [
+    "glslc_2026.1-1_amd64.deb",
+    "2026.1-1",
+    "amd64",
+    "9741c7e0351654a9b40afd7f679c5e4fac437221597411a4885e1d5df2739115"
+  ],
+  "libgif7": [
+    "libgif7_5.2.2-1ubuntu3.2_amd64.deb",
+    "5.2.2-1ubuntu3.2",
+    "amd64",
+    "fce81875eaab4e01ca97ed7de1cc41e3ab589a09beb95b09c8ddd2caf2581284"
+  ],
+  "libleptonica6": [
+    "libleptonica6_1.86.0-1_amd64.deb",
+    "1.86.0-1",
+    "amd64",
+    "02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0"
+  ],
+  "libpulse-dev": [
+    "libpulse-dev_1%3a17.0+dfsg1-2ubuntu4_amd64.deb",
+    "1:17.0+dfsg1-2ubuntu4",
+    "amd64",
+    "c9a433d52a8d50a29e665a7ab2e3cba34038647cadea7399247856efe7f00815"
+  ],
+  "libsentencepiece-dev": [
+    "libsentencepiece-dev_0.2.1-1build1_amd64.deb",
+    "0.2.1-1build1",
+    "amd64",
+    "a9f9bd968938c94d97abaa3bb14eda55209a0ec0c9b69b7cd64457c9acdb11f8"
+  ],
+  "libsentencepiece0": [
+    "libsentencepiece0_0.2.1-1build1_amd64.deb",
+    "0.2.1-1build1",
+    "amd64",
+    "127fbe29d4cf9f16b89537da85e6fbd05dc3a5d9ded24f3ba21b6e59ef2d1623"
+  ],
+  "libshaderc1": [
+    "libshaderc1_2026.1-1_amd64.deb",
+    "2026.1-1",
+    "amd64",
+    "125a36c5bbaefc2eb636ad7a3608460d5ea8a9182aad9ae368f9121b0d4b8f38"
+  ],
+  "libtesseract5": [
+    "libtesseract5_5.5.0-1build1_amd64.deb",
+    "5.5.0-1build1",
+    "amd64",
+    "67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d"
+  ],
+  "libvulkan-dev": [
+    "libvulkan-dev_1.4.341.0-1_amd64.deb",
+    "1.4.341.0-1",
+    "amd64",
+    "41d22a62e3cd03f59b54e159cd15091cf8a7535d91332b8815e114102d2db988"
+  ],
+  "spirv-headers": [
+    "spirv-headers_1.6.1+1.4.341.0-1_all.deb",
+    "1.6.1+1.4.341.0-1",
+    "all",
+    "80b93d4d792fe9195b38db8992370ea025302edc8d220e763a50e294c0d49f73"
+  ],
+  "tesseract-ocr-eng": [
+    "tesseract-ocr-eng_1%3a4.1.0-2build1_all.deb",
+    "1:4.1.0-2build1",
+    "all",
+    "cfd4055be0740a651c80b82dcddee67d4635510a092a2a4dc86eff54589a557e"
+  ],
+  "tesseract-ocr": [
+    "tesseract-ocr_5.5.0-1build1_amd64.deb",
+    "5.5.0-1build1",
+    "amd64",
+    "b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8"
+  ]
+}

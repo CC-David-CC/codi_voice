@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from tempfile import mkstemp
 
@@ -13,8 +14,11 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / APP
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", CACHE)) / APP
 WORK = DATA / "workspace"
 RECORDINGS = DATA / "recordings"
-MODELS = DATA / "models"
-TOOLS = DATA / "engines"
+# Only the managed bootstrap sets this in an isolated interpreter. User data
+# stays separate across logins and never moves on application rollback.
+RELEASE = getattr(sys, "_codi_release", None)
+MODELS = (RELEASE or DATA) / "models"
+TOOLS = (RELEASE or DATA) / "engines"
 PCM = TOOLS / "pulse" / "codi-pcm"
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / APP / "settings.json"
 MODEL = MODELS / "Qwen3.5-4B-Q4_K_M.gguf"

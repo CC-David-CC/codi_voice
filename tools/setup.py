@@ -37,6 +37,8 @@ APP = DATA / "app"
 ENV = DATA / "venv"
 MANIFEST = json.loads((ROOT / "tools/artifacts.json").read_text())
 CACHE_FILES = CACHE / "downloads"
+LOCK = ROOT / "tools/runtime-requirements.txt"
+DEBS = json.loads((ROOT / "tools/ubuntu-26.04.json").read_text())
 
 
 def execute(*args, **kwargs):
@@ -50,9 +52,10 @@ def valid(file, expected):
         return hashlib.file_digest(f, "sha256").hexdigest() == expected
 
 
-def fetch(entry, offline_dir):
+def fetch(entry, offline_dir, *, output=None):
     name, digest, url = entry
-    dst = (CACHE_FILES if name.endswith((".tar.gz", ".tar.bz2", ".nemo")) else MODELS) / name
+    dest = CACHE_FILES if name.endswith((".tar.gz", ".tar.bz2", ".nemo")) else MODELS
+    dst = (output or dest) / name
     if valid(dst, digest):
         return dst
     part = dst.with_name(dst.name + ".partial")
@@ -114,12 +117,27 @@ def prepare_speakers(archives):
             out.replace(dest / name)
 
 
-def build_env(stage, packages=()):
+def packages_in(stage, packages, mirror=None):
+    if mirror is None:
+        execute("apt-get", "download", *packages, cwd=stage)
+        return
+    for name in packages:
+        filename, _, _, digest = DEBS[name]
+        src = mirror / "debs" / filename
+        if not valid(src, digest):
+            raise RuntimeError(f"Missing or unverified Ubuntu package {name}.")
+        dest = stage / filename
+        shutil.copyfile(src, dest)
+        if not valid(dest, digest):
+            raise RuntimeError(f"Ubuntu package changed while reading {name}.")
+
+
+def build_env(stage, packages=(), *, mirror=None):
     """Use Ubuntu development packages in a disposable build tree."""
     env = os.environ.copy()
     sdk = stage / "sdk/usr"
     flags = []
-    if not all(
+    if mirror or not all(
         (
             shutil.which("glslc"),
             Path("/usr/include/vulkan/vulkan.h").exists(),
@@ -136,7 +154,7 @@ def build_env(stage, packages=()):
             ]
         )
     if packages:
-        execute("apt-get", "download", *packages, cwd=stage)
+        packages_in(stage, packages, mirror)
         for pkg in stage.glob("*.deb"):
             execute("dpkg-deb", "-x", pkg, stage / "sdk")
         env.update(
@@ -149,7 +167,7 @@ def build_env(stage, packages=()):
     return env, flags
 
 
-def build_pcm(*, offline=False):
+def build_pcm(*, offline=False, mirror=None):
     """Build the small PulseAudio client that pins each stream to one target."""
     private(PCM.parent)
     source = ROOT / "tools/codi-pcm.c"
@@ -161,12 +179,12 @@ def build_pcm(*, offline=False):
     with tempfile.TemporaryDirectory(dir=PCM.parent) as tmp:
         stage = Path(tmp)
         include = Path("/usr/include")
-        if not (include / "pulse/pulseaudio.h").exists():
+        if mirror or not (include / "pulse/pulseaudio.h").exists():
             if offline:
                 raise RuntimeError(
                     "Update the sound client first with python3 tools/setup.py --audio-only."
                 )
-            execute("apt-get", "download", "libpulse-dev", cwd=stage)
+            packages_in(stage, ("libpulse-dev",), mirror)
             [package] = stage.glob("libpulse-dev_*.deb")
             execute("dpkg-deb", "-x", package, stage / "sdk")
             include = stage / "sdk/usr/include"
@@ -195,7 +213,18 @@ def build_pcm(*, offline=False):
         write_private(stamp, tag + "\n")
 
 
-def build_nemo(archives):
+def cpu_flags(mirror, stage):
+    if mirror is None:
+        return ["-DGGML_NATIVE=ON"]
+    return [
+        "-DGGML_NATIVE=OFF",
+        "-DGGML_AVX512=OFF",
+        f"-DCMAKE_C_FLAGS=-march=x86-64-v3 {shlex.quote(f'-ffile-prefix-map={stage}=.')}",
+        f"-DCMAKE_CXX_FLAGS=-march=x86-64-v3 {shlex.quote(f'-ffile-prefix-map={stage}=.')}",
+    ]
+
+
+def build_nemo(archives, *, mirror=None):
     tag = "-".join(e[1][:14] for e in MANIFEST if e[0].startswith("nemo-"))
     stamp = NEMO.parent / "build-id"
     files = ("nemo-speech", "libnemo_speech_asr.so", "libsentencepiece.so.0")
@@ -214,7 +243,7 @@ def build_nemo(archives):
         if submodule.is_dir():
             submodule.rmdir()
         llama.rename(submodule)
-        env, flags = build_env(stage, ("libsentencepiece0", "libsentencepiece-dev"))
+        env, flags = build_env(stage, ("libsentencepiece0", "libsentencepiece-dev"), mirror=mirror)
         build = stage / "build"
         execute(
             "cmake",
@@ -227,7 +256,7 @@ def build_nemo(archives):
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_SKIP_RPATH=ON",
             "-DBUILD_SHARED_LIBS=OFF",
-            "-DGGML_NATIVE=ON",
+            *cpu_flags(mirror, stage),
             "-DGGML_VULKAN=ON",
             "-DGGML_CUDA=OFF",
             "-DNEMO_SPEECH_BUILD_DIAR=ON",
@@ -261,7 +290,7 @@ def build_nemo(archives):
         write_private(stamp, tag + "\n")
 
 
-def build_engines(archives):
+def build_engines(archives, *, mirror=None):
     tag = "-".join(e[1][:14] for e in MANIFEST if e[0] in {"llama.tar.gz", "whisper-src.tar.gz"})
     stamp = TOOLS / "build-id"
     if (
@@ -274,7 +303,7 @@ def build_engines(archives):
         stage = Path(tmp)
         llama = extract(archives["llama.tar.gz"], stage / "bin")
         whisper = extract(archives["whisper-src.tar.gz"], stage / "src")
-        env, sdk_flags = build_env(stage)
+        env, sdk_flags = build_env(stage, mirror=mirror)
         build = stage / "build"
         execute(
             "cmake",
@@ -288,7 +317,7 @@ def build_engines(archives):
             "-DCMAKE_BUILD_RPATH_USE_ORIGIN=ON",
             "-DWHISPER_BUILD_TESTS=OFF",
             "-DWHISPER_BUILD_EXAMPLES=ON",
-            "-DGGML_NATIVE=ON",
+            *cpu_flags(mirror, stage),
             "-DGGML_OPENMP=ON",
             "-DGGML_VULKAN=ON",
             "-DGGML_CCACHE=OFF",
@@ -309,21 +338,16 @@ def build_engines(archives):
         write_private(stamp, tag + "\n")
 
 
-def prepare_ocr():
+def prepare_ocr(*, mirror=None):
     """Keep the Ubuntu OCR binary and its English data private to this app."""
     dest = TOOLS / "ocr"
     if not (dest / "usr/bin/tesseract").is_file():
         with tempfile.TemporaryDirectory(prefix="ocr-", dir=DATA) as temp:
             stage = Path(temp)
-            execute(
-                "apt-get",
-                "download",
-                "tesseract-ocr",
-                "libtesseract5",
-                "tesseract-ocr-eng",
-                "libleptonica6",
-                "libgif7",
-                cwd=stage,
+            packages_in(
+                stage,
+                ("tesseract-ocr", "libtesseract5", "tesseract-ocr-eng", "libleptonica6", "libgif7"),
+                mirror,
             )
             for package in stage.glob("*.deb"):
                 execute("dpkg-deb", "-x", package, stage / "root")
@@ -342,7 +366,18 @@ def prepare_ocr():
 def python_env():
     if not (ENV / "bin/python").exists():
         execute("uv", "venv", "--system-site-packages", "--python", "/usr/bin/python3", ENV)
-    execute("uv", "pip", "install", "--python", ENV / "bin/python", "-r", ROOT / "requirements.txt")
+    execute(
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        ENV / "bin/python",
+        "--require-hashes",
+        "--only-binary",
+        ":all:",
+        "-r",
+        LOCK,
+    )
     execute(
         ENV / "bin/python",
         "-c",

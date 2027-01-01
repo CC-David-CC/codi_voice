@@ -74,6 +74,14 @@ Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace
 
 On the Ally, the Shared window cleared previous text on focus loss, cancellation, the next idea and timeout. The fixture uses an accelerated idle timer. The audio fixture uses a private virtual microphone with a synthesized phrase, the installed recognizer and an anonymous audio file. The archive directory was unchanged. The desktop tests also exercised denied screen, paste, click, import, export, account and agent actions in managed mode. They do not test an OS kiosk, an actual child, physical input devices or enterprise identity infrastructure.
 
+### Offline releases and rollback
+
+Run `bash tests/check-managed.sh` on the Ubuntu 26.04 x86-64-v3 target with GnuPG, Bubblewrap and private user namespaces. It refuses to run as host root. It generates a temporary test key inside an isolated filesystem, stages inert files, checks signature and digest mismatches, rejects modified content, links, a writable keyring, a conflicting launcher, invalid policy and a mismatched validator. It switches between versions and rechecks an earlier one. No test key or signed copy is retained.
+
+For the full check, supply an unsigned output directory from the [offline build](managed-build.md). Set `CODI_TEST_DISK` to a local disk with at least 12 GiB free and `CODI_TEST_GUI=1` for Xvfb. In the isolated test on the Ally, two separate builds using the same builder and pinned inputs produced identical receipts for 179 engine files and identical manifests for 2,071 files in version 0.12.0 with Parakeet. We checked the 59-component inventory against the [CycloneDX schema](https://cyclonedx.org/schema/bom-1.6.schema.json). This result covers one host and toolchain.
+
+The test verified every installed file, started both Managed and Shared windows at 1280 × 720, exercised policy refusal and ran 25 local checks. The packaged Python environment loaded GTK and VTE, ran the audio client check, synthesized speech and used Whisper, Parakeet, Nemotron and the separate WeSpeaker process. Tesseract and local CPU vision read “Save draft” from a generated image. Rolling back preserved a separate user-state marker. A separate native runtime test recognized speech and identified a speaker on both CPU and Vulkan. These checks used a temporary namespace with no external network or physical sound hardware. They do not establish unprivileged access on every OS image, key management, database downgrade compatibility or production authorization.
+
 ## Assistant bridge
 
 With bubblewrap and a compatible native app-server binary, run the loopback checks once per installed runtime.

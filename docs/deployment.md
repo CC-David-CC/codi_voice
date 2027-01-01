@@ -24,7 +24,7 @@ The microphone and speech playback use anonymous [Linux memory files](https://ma
 
 ## Deployment policy
 
-Use the examples as starting points. Installing the application does not install an administrator policy. The default is Personal when `/etc/codi-voice` is absent. With this directory present, the launcher requires `/etc/codi-voice/policy.json`. Both the directory and the regular file must be owned by root, free of symlinks and unwritable by group and others. Make the file readable by users. An invalid configuration stops startup. No environment variable or CLI flag replaces an installed policy. The `--shared` flag can only reduce access.
+Use the examples as starting points. Install the policy separately. The [managed package](managed-build.md) requires an approved policy even when `/etc/codi-voice` is absent. A personal installation defaults to Personal when that directory is absent. With the directory present, both launchers require `/etc/codi-voice/policy.json`. Both the directory and the regular file must be owned by root, free of symlinks and unwritable by group and others. Make the file readable by users. An invalid configuration stops startup. No environment variable or CLI flag replaces an installed policy. The `--shared` flag can only reduce access.
 
 1. Run the validator as the user. The example below only inspects candidate files.
 
@@ -34,7 +34,7 @@ Use the examples as starting points. Installing the application does not install
    ```
 
 2. Have an administrator review the JSON and deploy it through the organization's configuration tooling. Use a root-owned directory with mode 0755 and a file with mode 0644. Never place secrets in the file. Stage changes on the same filesystem, validate them and use atomic replacement. Keep the last approved configuration for rollback.
-3. Close **both** Codi windows and verify the old processes have exited. Restart after a policy change. Running sessions retain their original configuration. Compare `--policy` with the approved settings. To roll back, restore the previous valid policy and restart. Removing the entire policy directory returns to Personal and widens access.
+3. Close **both** Codi windows and verify the old processes have exited. Restart after a policy change. Running sessions retain their original configuration. Compare `--policy` with the approved settings. To roll back, restore the previous valid policy and restart. Removing the entire policy directory disables the managed package and widens access for a personal installation.
 4. Validate with a clean OS account. Launch the permitted actions, try each denied action from the menu, command line and keyboard, verify the output device and check the recording policy. The [test matrix](validation.md) describes the isolated fixtures.
 
 ### Version 1 fields
