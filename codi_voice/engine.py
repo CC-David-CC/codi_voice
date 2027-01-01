@@ -356,8 +356,15 @@ def transcribe(wav, stop, cpu=False, quick=False, *, timed=False, prompt=""):
     if prompt:
         policy.require("dictionary")
     if timed:
-        with tempfile.TemporaryDirectory(dir=paths.CACHE) as root:
-            return _whisper(wav, stop, cpu, quick, Path(root) / "segments.json", prompt)
+        # whisper-cli appends .json to -of. The private directory contains
+        # only a link. A killed app leaves no named transcript to clean up.
+        with (
+            tempfile.TemporaryDirectory(dir=paths.CACHE) as root,
+            os.fdopen(os.memfd_create("codi-words", os.MFD_CLOEXEC), "w+b") as words,
+        ):
+            link = Path(root) / "segments.json"
+            link.symlink_to(f"/proc/self/fd/{words.fileno()}")
+            return _whisper(wav, stop, cpu, quick, (link, words.fileno()), prompt)
     return _whisper(wav, stop, cpu, quick, prompt=prompt)
 
 
@@ -380,11 +387,16 @@ def _whisper(wav, stop, cpu, quick, output=None, prompt=""):
         "1",
     ]
     timed = output is not None
-    args.extend(["-ojf", "-of", str(output.with_suffix(""))] if timed else ["-nt"])
+    if timed:
+        link, words = output
+        fds += (words,)
+        args.extend(["-ojf", "-of", str(link.with_suffix(""))])
+    else:
+        args.append("-nt")
     for backend in ["cpu"] if cpu else ["vulkan", "cpu"]:
         check(stop)
         if timed:
-            output.unlink(missing_ok=True)
+            os.ftruncate(words, 0)
         argv = args + (["-ng"] if backend == "cpu" else [])
         private = None
         if prompt:
@@ -426,9 +438,13 @@ def _whisper(wav, stop, cpu, quick, output=None, prompt=""):
         if not expired and p.returncode == 0:
             if timed:
                 try:
-                    segments = json.loads(output.read_text())["transcription"]
+                    segments = json.loads(os.pread(words, 8 * 1024**2, 0))["transcription"]
+                    if not isinstance(segments, list) or any(
+                        not isinstance(s, dict) or not isinstance(s.get("text"), str) for s in segments
+                    ):
+                        raise ValueError("Invalid speech segments.")
                     return [s for s in segments if s["text"].strip().lower() not in IGNORED]
-                except OSError, KeyError, TypeError, ValueError:
+                except OSError, KeyError, TypeError, ValueError, RecursionError:
                     # Keep speech even if this build of the engine omitted timings.
                     out = re.sub(r"(?m)^\s*\[[0-9:.,]+ --> [0-9:.,]+\]\s*", "", out)
             lines = [s.strip() for s in out.splitlines() if s.strip().lower() not in IGNORED]

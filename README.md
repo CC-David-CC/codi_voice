@@ -114,7 +114,19 @@ Microphone and computer audio are separate sources. Speaker numbers start in ord
 
 ### Find and replay recordings
 
-**Settings → Recordings** sets retention separately for new meetings and other new takes. The default is indefinite. If you set a limit, Codi moves expired takes to Trash on the next app launch. This does not change the policy on earlier recordings. **Trash** asks before removing a selected take and all its tracks. Removing audio breaks the associated replay links.
+**Settings → Recordings** sets retention separately for new meetings and other new takes. The default is indefinite. Changing a default leaves existing files alone. **Trash** asks before moving a selected recording and its tracks. Removing the audio breaks the associated replay links. Emptying the desktop Trash is a separate step.
+
+Use **Recordings → Storage and privacy** to see how much audio is on this device and review deadlines individually.
+
+![Review recording dates, due dates and pending work in Storage and privacy](docs/storage.png)
+
+| Where to look | What to do |
+| --- | --- |
+| **Audio retention** | Filter by status. **Change limit** sets a deadline measured from the end of that one recording. A fixed administrator policy disables this control. |
+| **Scheduled** or **Overdue** | At startup Codi attempts to move eligible expired recordings to Trash. If the deadline has passed you can review and move a recording now. A failure leaves the recording in place for review. |
+| **Held** | **Pending work** shows associated jobs. Pause, resume or explicitly discard unfinished progress. Discarding progress keeps the original recording and completed revisions. The audio becomes eligible for normal cleanup. |
+| **Check** | Inspect the folder before moving anything. Codi skips automatic cleanup if it cannot verify metadata or finds unexpected contents. Older recordings without metadata have no automatic deadline. |
+| **Other local data** | Check project counts, revision counts, database size and other local records. **Refresh** updates each page. |
 
 **Recordings** lists the time, mode, duration, tracks and size. Choose a track, then use **Play**, **Pause**, the seek bar or the ten-second jumps. The bookmark menu appears for recordings with saved positions. **Transcribe in Meeting** appends the recording to the current transcript with the current speaker settings. **Open folder** opens the selected take in the file manager. **All files** opens the archive, where you can move or delete takes. **Clear** only clears the current workspace.
 
@@ -258,7 +270,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. The paste shortcut never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
-- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Short recognition clips use anonymous memory files. A crash during timed Whisper recognition can leave temporary transcript data in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
+- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Short recognition clips and temporary Whisper timing output use anonymous memory files. A crash can leave a temporary link in the private cache. Swap, hibernation, crash reports, exports, clipboard managers and assistant history have separate retention behavior.
 
 ## Components
 

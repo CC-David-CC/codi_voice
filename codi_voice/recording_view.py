@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import shutil
+import sqlite3
 import threading
 import wave
 
@@ -55,17 +55,10 @@ class Player(Gtk.Box):
         self.marks.set_visible(False)
         if item:
             menu = Gtk.Menu()
-            try:
-                f = item.directory / "bookmarks.json"
-                stamps = json.loads(f.read_text()) if not f.is_symlink() else []
-                for number, at in enumerate(stamps, 1):
-                    if not isinstance(at, (int, float)) or not 0 <= at <= audio.MAX_DURATION:
-                        continue
-                    jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
-                    jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
-                    menu.append(jump)
-            except OSError, ValueError, TypeError:
-                pass
+            for number, at in enumerate(archive.bookmarks(item.directory), 1):
+                jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
+                jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
+                menu.append(jump)
             if menu.get_children():
                 menu.show_all()
                 self.marks.set_popup(menu)
@@ -155,7 +148,11 @@ class Player(Gtk.Box):
 
 
 def recordings(owner):
-    if owner.busy:
+    if owner.closing or owner.busy:
+        return False
+    if owner.meetings.checking:
+        owner.info("Checking the audio archive… Recordings will open when ready.")
+        owner.meetings.on_checked = recordings
         return False
     try:
         root = paths.private(paths.RECORDINGS)
@@ -172,6 +169,7 @@ def recordings(owner):
     header = add(body, row())
     add(header, label("Recordings", "title"), True)
     add(header, label(f"{free:.1f} GB free", "badge"))
+    manage = add(header, button("Storage and privacy", lambda: review(), "drive-harddisk-symbolic"))
     help_text = add(
         body,
         label(
@@ -201,6 +199,31 @@ def recordings(owner):
     if owner.meetings.problem:
         help_text.set_text(owner.meetings.problem + " Playback is available.")
 
+    elif owner.meetings.maintenance.summary():
+        help_text.set_text(
+            owner.meetings.maintenance.summary()
+            + ". Review audio limits and pending work in Storage and privacy."
+        )
+
+    def review():
+        from .storage_view import Storage
+
+        nonlocal dates, position
+        if not owner.meetings.store:
+            return
+        player.stop()
+        if Storage(dlg, owner).open():
+            try:
+                dates = sorted(root.iterdir(), reverse=True)
+            except OSError:
+                problem.set_text("Check the recordings folder before reopening.")
+                problem.show()
+                return
+            position = 0
+            for child in listing.get_children():
+                listing.remove(child)
+            load_more()
+
     def open_location(directory):
         if not policy.allowed("files"):
             return
@@ -226,11 +249,18 @@ def recordings(owner):
         item = listing.get_selected_row()
         if item is None or not owner.meetings.store:
             return
-        if any(
-            j["folder"] == item.directory.name and j["state"] in ("queued", "running", "recording")
-            for j in owner.meetings.store.jobs()
-        ):
-            problem.set_text("Pause the transcription before removing this recording.")
+
+        def snapshot():
+            if any(job["folder"] == item.directory.name for job in owner.meetings.store.pending()):
+                raise ValueError("Finish the job or discard progress in Storage and privacy first.")
+            return item.directory.stat().st_ino, archive.checked_files(item.directory)
+
+        try:
+            before = snapshot()
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            problem.set_text(
+                str(exc) if isinstance(exc, ValueError) else "Check the recording and project storage."
+            )
             problem.show()
             return
         player.stop()
@@ -243,8 +273,11 @@ def recordings(owner):
         ):
             return
         try:
+            if snapshot() != before:
+                raise ValueError("The recording changed.")
             archive.trash(item.directory)
-        except ValueError, OSError, GLib.Error:
+            policy.audit("trash")
+        except ValueError, OSError, GLib.Error, sqlite3.Error:
             problem.set_text("Could not move the recording to Trash. Open the folder to review it.")
             problem.show()
             return
@@ -290,7 +323,7 @@ def recordings(owner):
             state = report.metadata
             if state.get("status") in ("recovered", "interrupted"):
                 info += " · " + state["status"].capitalize()
-            if state.get("days"):
+            if type(state.get("days")) is int and state["days"] in archive.RETENTION and state["days"]:
                 info += f" · {state['days']} day retention"
             title = add(meta, label(f"{mode}    {stamp}", "recorded"))
             title.set_ellipsize(Pango.EllipsizeMode.END)
@@ -318,6 +351,7 @@ def recordings(owner):
     all_files = add(foot, button("All files", lambda: open_location(root)))
     listing.connect("row-selected", changed)
     dlg.show_all()
+    manage.set_visible(bool(owner.meetings.store))
     all_files.set_visible(policy.allowed("files"))
     folder.set_visible(policy.allowed("files"))
     load_more()

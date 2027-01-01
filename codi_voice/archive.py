@@ -5,14 +5,16 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import stat
 import struct
 import time
 import uuid
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths
+from . import paths, policy
 
 RETENTION = {0: "Until I delete it", 1: "1 day", 7: "7 days", 30: "30 days", 90: "90 days", 365: "1 year"}
 FILES = {
@@ -34,16 +36,50 @@ def safe(folder):
     )
 
 
+def _unique(fields):
+    data = dict(fields)
+    if len(data) != len(fields):
+        raise ValueError("Duplicate recording metadata.")
+    return data
+
+
+def read_metadata(file, limit=16384):
+    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW
+    with os.fdopen(os.open(file, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_uid != os.getuid()
+            or info.st_size > limit
+        ):
+            raise ValueError("Check recording metadata ownership, type or size.")
+        data = stream.read(limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError("Recording metadata changed.")
+        return json.loads(data, object_pairs_hook=_unique)
+
+
 def metadata(folder):
-    file = folder / "recording.json"
-    if safe(folder) and file.is_file() and not file.is_symlink():
-        try:
-            data = json.loads(file.read_text())
-            if isinstance(data, dict) and data.get("format") == 1:
+    try:
+        if safe(folder):
+            data = read_metadata(folder / "recording.json")
+            if isinstance(data, dict) and type(data.get("format")) is int and data["format"] == 1:
                 return data
-        except OSError, ValueError:
-            pass
+    except OSError, ValueError, RecursionError:
+        pass
     return {}
+
+
+def bookmarks(folder):
+    try:
+        if safe(folder):
+            data = read_metadata(folder / "bookmarks.json", 1024 * 1024)
+            if isinstance(data, list):
+                return [at for at in data if type(at) in (int, float) and 0 <= at <= 14405]
+    except OSError, ValueError, RecursionError:
+        pass
+    return []
 
 
 def write(folder, info):
@@ -51,7 +87,7 @@ def write(folder, info):
 
 
 def initialize(folder, mode, days=0):
-    if not safe(folder) or days not in RETENTION:
+    if not safe(folder) or type(days) is not int or days not in RETENTION:
         raise ValueError("Invalid recording folder or retention policy.")
     info = {
         "format": 1,
@@ -138,44 +174,119 @@ def recover(folder):
         return any(results)
 
 
-def expired(info, now):
+def due_at(info):
     days = info.get("days")
     end = info.get("finished")
-    return bool(
+    if (
         type(days) is int
         and days in RETENTION
         and days > 0
-        and isinstance(end, (float, int))
-        and end > 0
-        and now >= end + days * 86400
+        and type(end) in (float, int)
+        and 0 < end < 253370000000
+    ):
+        return end + days * 86400
+    return None
+
+
+def expired(info, now):
+    due = due_at(info)
+    return due is not None and now >= due
+
+
+def known(folder, info):
+    created = info.get("created")
+    finished = info.get("finished")
+    return bool(
+        isinstance(info.get("id"), str)
+        and re.fullmatch("[a-f0-9]{32}", info["id"])
+        and info.get("mode") in ("Dictate", "Meeting", "Screen", "Talk", "Chats")
+        and re.fullmatch(
+            r"\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d - " + info["mode"] + r"(?: \([1-9]\d{0,3}\))?",
+            folder.name,
+            re.ASCII,
+        )
+        and type(created) in (float, int)
+        and type(finished) in (float, int)
+        and 0 < created <= finished < 253370000000
+        and type(info.get("days")) is int
+        and info["days"] in RETENTION
+        and info.get("status") in ("complete", "imported", "interrupted", "recovered")
     )
+
+
+def checked_files(folder):
+    if not safe(folder):
+        raise ValueError("Cannot open this recording.")
+    files = {}
+    for f in folder.iterdir():
+        st = f.lstat()
+        if (
+            f.name not in FILES
+            or f.name == ".capturing"
+            or not stat.S_ISREG(st.st_mode)
+            or st.st_uid != os.getuid()
+            or st.st_nlink != 1
+        ):
+            raise ValueError("This folder is in use or contains other files. Open it to review.")
+        files[f.name] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return files
 
 
 def trash(folder):
     from gi.repository import Gio
 
-    if (
-        not safe(folder)
-        or (folder / ".capturing").exists()
-        or any(f.name not in FILES or f.is_symlink() or not f.is_file() for f in folder.iterdir())
-    ):
-        raise ValueError("This folder is in use or contains other files. Open it to review.")
+    checked_files(folder)
     if not Gio.File.new_for_path(str(folder)).trash(None):
         raise OSError("Trash is unavailable for this location.")
 
 
-def maintain(protected=()):
+@dataclass
+class Maintenance:
+    moved: int = 0
+    held: int = 0
+    failed: int = 0
+
+    def summary(self):
+        parts = []
+        if self.moved:
+            parts.append(f"{self.moved} moved to Trash")
+        if self.held:
+            parts.append(f"{self.held} held for work")
+        if self.failed:
+            parts.append(f"{self.failed} to review")
+        return " · ".join(parts)
+
+
+def maintain(protected=(), *, report=None, stop=None, started=None):
     """Run at app start. Leave all other files and foreign directories untouched."""
     from gi.repository import GLib
 
     recovered = []
-    now = time.time()
+    if report is None:
+        report = Maintenance()
+    now = time.time() if started is None else started
     for folder in paths.RECORDINGS.iterdir():
+        if stop is not None and stop.is_set():
+            break
         try:
-            if recover(folder):
-                recovered.append(folder)
-            elif folder.name not in protected and expired(metadata(folder), now):
-                trash(folder)
+            info = metadata(folder)
+            if type(info.get("created")) in (float, int) and info["created"] >= now:
+                continue
+            if (folder / ".capturing").exists():
+                if recover(folder):
+                    recovered.append(folder)
+                continue
+            if expired(info, now):
+                if not known(folder, info):
+                    report.failed += 1
+                elif folder.name in protected:
+                    report.held += 1
+                else:
+                    if metadata(folder) != info:
+                        raise ValueError("Retention changed.")
+                    trash(folder)
+                    report.moved += 1
+                    policy.audit("expire", info["mode"])
         except OSError, ValueError, GLib.Error:
-            continue
+            report.failed += 1
     return recovered

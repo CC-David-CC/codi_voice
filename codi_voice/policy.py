@@ -118,6 +118,10 @@ def audit(event, subject=""):
         "paste",
         "undo_paste",
         "export",
+        "expire",
+        "trash",
+        "retention",
+        "discard_progress",
     }:
         raise ValueError("Invalid event type.")
     if subject not in (*PROVIDERS, "", "Dictate", "Meeting", "Talk", "Screen", "Chats", "Shared"):

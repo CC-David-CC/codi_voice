@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import struct
 import tempfile
 import threading
@@ -139,6 +140,10 @@ class Attribution(unittest.TestCase):
                 self.assertIn("-ojf", args)
                 output = Path(args[args.index("-of") + 1] + ".json")
                 self.assertEqual(output.parent.parent, path)
+                self.assertTrue(output.is_symlink())
+                (output_fd,) = kwargs["pass_fds"]
+                self.assertEqual(os.readlink(output), f"/proc/self/fd/{output_fd}")
+                self.assertEqual(os.fstat(output_fd).st_nlink, 0)
                 output.write_text(
                     json.dumps({"transcription": [segment, phrase(" [BLANK_AUDIO]", 4200, 5000)]})
                 )
@@ -149,6 +154,31 @@ class Attribution(unittest.TestCase):
             self.assertEqual([segment], result)
             self.assertEqual(original.read_text(), "My existing sidecar")
             self.assertEqual(list(path.iterdir()), [original])
+
+    def test_failed_gpu_timings_never_reach_fallback(self):
+        def run(args, **kwargs):
+            process = Mock(returncode=0 if "-ng" in args else 2)
+            process.poll.return_value = process.returncode
+            process.communicate.return_value = ("Final words.\n", None)
+            output = Path(args[args.index("-of") + 1] + ".json")
+            self.assertEqual(output.read_bytes(), b"")
+            self.assertEqual(kwargs["pass_fds"][0], mic.fileno())
+            self.assertEqual(len(kwargs["pass_fds"]), 2)
+            if process.returncode:
+                output.write_text(json.dumps({"transcription": [phrase("Stale words.", 0, 100)]}))
+            return process
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            tempfile.TemporaryFile() as mic,
+            patch.object(paths, "CACHE", Path(folder)),
+            patch.object(engine.sp, "Popen", side_effect=run) as execute,
+        ):
+            self.assertEqual(
+                engine.transcribe(mic.fileno(), threading.Event(), timed=True), [{"text": "Final words."}]
+            )
+            self.assertEqual(execute.call_count, 2)
+            self.assertFalse(list(paths.CACHE.iterdir()))
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "Use the app environment for PCM tests")

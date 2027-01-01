@@ -40,7 +40,9 @@ button#key label {font-size:19px;}
 scrollbar.vertical slider {min-width:11px;min-height:52px;border-radius:12px;background:#82a397;}
 scrollbar.vertical slider:hover {min-width:17px;background:#4e8270;}
 button#risk {background:#bd422d;}
-button#risk label {color:white;}
+button#risk label, button#risk image {color:white;}
+button#risk:disabled {background:#e5eae4;}
+button#risk:disabled label, button#risk:disabled image {color:#526156;opacity:1;}
 #tabs {background:#e2e8df; border-radius:22px; padding:5px;}
 #tabs button {padding: 10px 16px; background:transparent; border-radius: 17px;}
 #tabs button label, #tabs button image {font-size:22px; color:#4d6057;}

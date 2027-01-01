@@ -79,6 +79,14 @@ The first command isolates the meeting tests. It opens competing windows, attemp
 
 The second command runs an isolated capture in a child that exits between two header updates without closing its files. The parent checks both recovered WAVs against the whole samples on disk, reopens the project and bookmark and checks that no microphone stream restarts. On the Ally one run recovered 5.12 seconds of microphone audio and 5.20 seconds of computer audio. Each included 0.88 seconds after the prior checkpoint. A process crash leaves the OS page cache intact. A power failure, failing drive, remote filesystem or damaged database requires separate testing and a backup.
 
+### Retention and privacy
+
+Run `bash tests/check-retention.sh` with bubblewrap. The test uses a private home and the desktop Trash implementation. Of five expired recordings it moves only one. The others have a paused job, an unrelated file, invalid identification or a simulated Trash failure. It then verifies an individual limit change, rejection of an outdated review, removal of progress and a reviewed move of a previously protected take.
+
+The storage desktop suite checks delayed startup, cancellation on close, recording status filters, the confirmation flows and fixed limits at 1280 × 720 and 1920 × 1000. In a separate Ally timing check, 10,000 tiny generated recording folders took 0.046 seconds to enumerate, sort and inspect the first 40 entries, 0.36 seconds to check for recovery and expiration, and 0.93 seconds to scan all retention details. The filesystem cache was warm. Those timings exclude drawing and moving files to Trash. Full scans run in the background.
+
+Timing tests check that Whisper writes through a link to an anonymous file and cannot reuse partial GPU results on a CPU retry. With generated English audio and a vocabulary prompt on the Ally, CPU and GPU-preferred Whisper Small each returned 13 tokens and the same 3.24-second interval. These tests do not cover swap, crash dumps or backups.
+
 ## Shared and managed profiles
 
 Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace. It mounts a disposable home and a scratch `/etc`, maps the fixture owner to the namespace's root user and exercises the actual launcher. It checks the [four examples](deployment.md), rejects invalid installations and verifies that denied startup actions leave the test home untouched. It never changes the host policy.

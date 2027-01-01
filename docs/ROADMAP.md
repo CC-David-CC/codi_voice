@@ -21,7 +21,7 @@ A meeting is useful even if the transcription fails. Keep both sources playable 
 - [x] Add pause, resume, persistent bookmarks and remaining time based on storage.
 - [x] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
 - [x] Verify WAV structure, retain a playable companion track, rescue unfinished PCM, retry a failed save and restore readable revisions without overwriting damaged history.
-- [x] Add retention and deletion controls. Preserve existing files when the policy changes. Explain that local WAVs are unencrypted.
+- [x] Keep existing files when defaults change. Show audio limits, held recordings, pending jobs and separate text storage. Offer reviewed deadline changes, Trash and progress removal. Explain where data remains unencrypted.
 
 ## P1 · Meeting projects and evidence
 

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import audio, evidence, projects
+from . import archive, audio, evidence, projects
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
 
 
@@ -256,14 +255,8 @@ def library(w):
             description = warnings[0] + " · " + description
         for source, path in tracks.items():
             entry(clips, f"{source} · {job['folder']}", description, (path, 0))
-            try:
-                file = path.parent / "bookmarks.json"
-                times = json.loads(file.read_text()) if file.is_file() and not file.is_symlink() else []
-                for n, at in enumerate(times, 1):
-                    if isinstance(at, (int, float)) and 0 <= at <= audio.MAX_DURATION:
-                        entry(clips, f"Bookmark {n} · {audio.stamp(at)}", source, (path, at))
-            except OSError, ValueError, TypeError:
-                pass
+            for n, at in enumerate(archive.bookmarks(path.parent), 1):
+                entry(clips, f"Bookmark {n} · {audio.stamp(at)}", source, (path, at))
     clips.connect("row-activated", lambda _, r: accept("play", *r.key) if r.key else None)
     revisions = page("History")
     split = add(revisions, row(), True)

@@ -397,6 +397,52 @@ class Store:
                 )
             ]
 
+    def pending(self):
+        with self.session() as db:
+            return [
+                dict(r)
+                for r in db.execute("""
+                SELECT j.id,j.project,j.folder,j.take,j.state,j.created,j.message,p.title
+                  FROM jobs AS j JOIN projects AS p ON p.id=j.project
+                 WHERE j.state IN ('running','recording','queued','paused','failed')
+                 ORDER BY j.created""")
+            ]
+
+    def change_pending(self, job, action):
+        """A reviewed pending job can only change in the same project and state."""
+        if policy.current.shared:
+            raise PermissionError("Shared sessions do not have a queue.")
+        before = job["state"]
+        if action == "pause" and before == "queued":
+            target = "paused"
+        elif action == "resume" and before in ("paused", "failed"):
+            target = "queued"
+        elif action == "discard" and before in ("paused", "failed"):
+            target = "saved"
+        else:
+            raise ValueError("Refresh pending work and choose a paused or waiting transcription.")
+        with self.session() as db:
+            db.execute("PRAGMA secure_delete = ON")
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                """UPDATE jobs SET state=?,message=?
+                     WHERE id=? AND project=? AND folder=? AND take=? AND state=?""",
+                (
+                    target,
+                    "Progress discarded" if action == "discard" else "",
+                    job["id"],
+                    job["project"],
+                    job["folder"],
+                    job["take"],
+                    before,
+                ),
+            ).rowcount:
+                raise ValueError("The job changed. Refresh pending work.")
+            if action == "discard":
+                db.execute("DELETE FROM progress WHERE job=?", (job["id"],))
+        if action == "discard":
+            policy.audit("discard_progress", "Meeting")
+
     def recover(self):
         temporary = self._lease is None
         if temporary:
@@ -407,7 +453,7 @@ class Store:
                 db.execute(
                     "UPDATE jobs SET state='saved',message='Recovered audio' WHERE state='recording'"
                 )
-            return {j["folder"] for j in self.jobs() if j["state"] in ("queued", "paused", "failed")}
+            return {j["folder"] for j in self.pending()}
         finally:
             if temporary:
                 self.release()

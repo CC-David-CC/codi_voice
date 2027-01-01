@@ -146,8 +146,6 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.push.configure()
         if self.meetings.problem:
             self.info(self.meetings.problem)
-        elif self.meetings.recovered:
-            self.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
 
     def _build(self):
         gap = 9 if self.compact else 18
@@ -788,6 +786,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.badge.set_text(f"Via {remote}" if remote else "On device")
         for widget in self.tabs_busy:
             widget.set_sensitive(not state)
+        self.library.set_sensitive(not state and not self.meetings.checking)
         self.draft.set_editable(not state)
         self.cancel.set_visible(state)
         self.hint.set_visible(not state)

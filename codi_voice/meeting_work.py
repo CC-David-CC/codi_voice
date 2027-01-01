@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 
 from gi.repository import GLib
 
@@ -33,11 +34,14 @@ class Meetings:
         self.dirty = False
         self.open_dialog = False
         self.recovered = []
+        self.maintenance = archive.Maintenance()
+        self.checking = False
+        self.on_checked = None
+        self.check_stop = threading.Event()
         try:
             self.store = projects.Store(reserve=True)
             self.key = self.store.active()
             protected = self.store.recover()
-            self.recovered = archive.maintain(protected)
         except (OSError, RuntimeError, sqlite3.Error) as exc:
             if self.store:
                 self.store.release()
@@ -48,7 +52,41 @@ class Meetings:
                 else ("Meetings unavailable. Check storage and the meeting database before reopening Codi.")
             )
             return
-        GLib.idle_add(self.next_job)
+        self.checking = True
+        self.owner.library.set_sensitive(False)
+        self.worker = threading.Thread(
+            target=self.check_archive, args=(protected, time.time()), name="check-recordings"
+        )
+        self.worker.start()
+
+    def check_archive(self, protected, started):
+        report = archive.Maintenance()
+        recovered = []
+        try:
+            recovered = archive.maintain(protected, report=report, stop=self.check_stop, started=started)
+        except OSError, ValueError, RuntimeError:
+            report.failed += 1
+        finally:
+            GLib.idle_add(self.checked, recovered, report)
+
+    def checked(self, recovered, report):
+        self.checking = False
+        w = self.owner
+        if w.closing:
+            return False
+        self.recovered = recovered
+        self.maintenance = report
+        w.library.set_sensitive(not w.busy)
+        if not w.busy and w.mode != "Chats" and not self.recovery:
+            if recovered:
+                w.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
+            elif report.held or report.failed:
+                w.info(report.summary() + ". Open Recordings → Storage and privacy.")
+        self.next_job()
+        if self.on_checked and not w.busy:
+            GLib.idle_add(self.on_checked, w)
+        self.on_checked = None
+        return False
 
     def ensure(self):
         if not self.key:
@@ -191,7 +229,7 @@ class Meetings:
 
     def next_job(self):
         w = self.owner
-        if self.retry or w.closing or not self.store:
+        if self.retry or w.closing or self.checking or not self.store:
             return False
         try:
             for job, state in list(self.states.items()):
@@ -324,8 +362,12 @@ class Meetings:
 
     def close(self):
         self.flush()
+        self.check_stop.set()
+        self.on_checked = None
+        if self.checking:
+            self.worker.join(timeout=0.25)
         if self.token:
             # Leave the durable job in 'running' so the next launch resumes it.
             self.token.set()
-        elif self.store and not self.owner.recording:
+        elif self.store and not self.owner.recording and not self.worker.is_alive():
             self.store.release()

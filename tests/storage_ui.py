@@ -104,6 +104,9 @@ def check(owner, pump, output, save_window):
         w.close()
         pump(0.18)
     print("Verified one meeting owner, damaged database isolation, save retry and changed audio refusal.")
+    from tests import retention_ui
+
+    retention_ui.check(app, pump, output, save_window)
 
 
 def check_history(w, output, pump, save_window):
