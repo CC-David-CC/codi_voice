@@ -1,0 +1,115 @@
+"""Local inference check. Requires the isolated null-sink PulseAudio test fixture."""
+
+import json
+import os
+import subprocess as sp
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from codi_voice import audio, bridge, engine, markers, paths
+
+
+def main():
+    default_mic = sp.check_output(["pactl", "get-default-source"], text=True).strip()
+    default_sink = sp.check_output(["pactl", "get-default-sink"], text=True).strip()
+    if default_mic != "qa_input.monitor" or default_sink != "qa_output" or not os.getenv("PULSE_SERVER"):
+        raise SystemExit("Run this check in the dedicated audio test fixture.")
+    paths.prepare()
+    speaker = engine.Speaker()
+    model = engine.LocalModel()
+    stop = threading.Event()
+    try:
+        with tempfile.TemporaryDirectory(dir=paths.CACHE) as tmp:
+            f = Path(tmp) / "input.wav"
+            g = Path(tmp) / "output.wav"
+            speaker.synthesize("The project is called Aurora. Morgan will review the design on Friday.", f)
+            speaker.synthesize("The team agreed to use blue for the new logo. The meeting is over.", g)
+            for meeting in (False, True):
+                finish = threading.Event()
+                levels = []
+                with ThreadPoolExecutor(1) as pool:
+                    future = pool.submit(
+                        audio.capture,
+                        tmp,
+                        audio.inputs(meeting),
+                        finish,
+                        stop,
+                        lambda _, val, values=levels: values.append(val),
+                        meeting=meeting,
+                        hands_free=not meeting,
+                    )
+                    one = two = None
+                    try:
+                        time.sleep(2.3)
+                        one = sp.Popen(["paplay", "-d", "qa_input", f])
+                        two = sp.Popen(["paplay", "-d", "qa_output", g]) if meeting else None
+                        assert one.wait(timeout=25) == 0
+                        if two:
+                            assert two.wait(timeout=25) == 0
+                            time.sleep(0.55)
+                            finish.set()
+                        tracks = future.result(timeout=10)
+                    finally:
+                        finish.set()
+                        engine.terminate(one)
+                        engine.terminate(two)
+                assert max(levels) > 0.05
+                text = audio.recognize(tracks, stop, print, meeting=meeting)
+                print("Meeting" if meeting else "Speech", text, flush=True)
+                assert "friday" in text.lower()
+                if meeting:
+                    assert "blue" in text.lower()
+                    notes = model.minutes(text, stop)
+                    print("Notes", notes[:360], flush=True)
+                    assert "friday" in notes.lower() and "blue" in notes.lower()
+                else:
+                    answer = model.chat("Which day was named here? " + text, [], stop)
+                    print("Spoken answer", answer[:125], flush=True)
+                    assert "friday" in answer.lower()
+                    speaker.speak(answer, stop)
+            image = os.getenv("CODI_SAMPLE_SCREEN")
+            if image:
+                png = Path(image).read_bytes()
+                response = model.chat(
+                    "What is the build number? Which person is named?", [], stop, screenshot=png
+                )
+                print("Screen answer", response[:120], flush=True)
+                assert "34" in response and "morgan" in response.lower()
+                marker = model.complete(
+                    [
+                        {"role": "system", "content": bridge.POINT_DESCRIPTION},
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "Locate Save draft."},
+                                engine.image_part(png),
+                            ],
+                        },
+                    ],
+                    stop,
+                    schema=bridge.POINT_SCHEMA,
+                    limit=110,
+                )
+                prop = bridge.Point.parse(json.loads(marker))
+                print("Suggested point", prop, flush=True)
+                assert prop and "save" in prop.label.lower()
+                prop = markers.refine(png, prop, stop)
+                print("Label center", prop, flush=True)
+                assert prop.can_confirm
+                bounds = json.loads(Path(image).with_suffix(".json").read_text())
+                left, top, right, bottom = bounds["save"]
+                assert left <= prop.x <= right and top <= prop.y <= bottom, (prop, bounds)
+                if os.getenv("CODI_TEST_CPU"):
+                    cpu = model.chat("Return just the build number.", [], stop, cpu=True, screenshot=png)
+                    assert "34" in cpu and model.backend == "cpu"
+                    print("CPU screen answer", cpu[:90])
+    finally:
+        model.close()
+    print("Local audio, transcription, reply and meeting checks passed.")
+
+
+if __name__ == "__main__":
+    main()

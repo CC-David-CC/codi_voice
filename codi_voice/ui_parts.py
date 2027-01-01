@@ -1,0 +1,198 @@
+"""GTK widgets for the desktop and its explicit review dialogs."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk, Pango
+
+ICON = Path(__file__).resolve().parents[1] / "codi-voice.svg"
+if not ICON.is_file():
+    ICON = ICON.parent / "assets/codi-voice.svg"
+
+
+def setup_styles():
+    provider = Gtk.CssProvider()
+    provider.load_from_path(str(Path(__file__).with_name("style.css")))
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+
+
+def row(gap=12):
+    return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=gap)
+
+
+def column(gap=12):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=gap)
+
+
+def add(box, item, expand=False):
+    box.pack_start(item, expand, expand, 0)
+    return item
+
+
+def label(text="", style="", *, wrap=False, align=0):
+    item = Gtk.Label(label=text, xalign=align)
+    if style:
+        item.set_name(style)
+    item.set_line_wrap(wrap)
+    if wrap:
+        item.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        item.set_max_width_chars(28)
+    return item
+
+
+def icon(name, size=25):
+    img = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON)
+    img.set_pixel_size(size)
+    return img
+
+
+def style_button(b, text, symbol):
+    b.set_label(text)
+    b.set_always_show_image(bool(symbol))
+    if symbol:
+        b.set_image(icon(symbol))
+    b.set_use_underline(False)
+    b.set_focus_on_click(False)
+
+
+def button(text, fn, symbol=None, style=None, *, toggle=False):
+    b = Gtk.ToggleButton() if toggle else Gtk.Button()
+    if style:
+        b.set_name(style)
+    style_button(b, text, symbol)
+    b.connect("clicked", lambda *_: fn())
+    return b
+
+
+def pad(widget, n):
+    widget.set_margin_start(n)
+    widget.set_margin_end(n)
+    widget.set_margin_top(n)
+    widget.set_margin_bottom(n)
+    return widget
+
+
+def editor(placeholder="", editable=True, style=""):
+    overlay = Gtk.Overlay()
+    scroll = Gtk.ScrolledWindow()
+    scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroll.set_min_content_height(80)
+    text = Gtk.TextView()
+    text.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    text.set_editable(editable)
+    text.set_cursor_visible(editable)
+    text.set_pixels_below_lines(4)
+    text.set_left_margin(15)
+    text.set_right_margin(15)
+    text.set_top_margin(13)
+    text.set_bottom_margin(13)
+    if style:
+        text.set_name(style)
+    if editable:
+        scroll.set_name("entry")
+        text.set_name("draft")
+    scroll.add(text)
+    overlay.add(scroll)
+    note = label(placeholder, "placeholder", wrap=True)
+    note.set_valign(Gtk.Align.START)
+    note.set_halign(Gtk.Align.FILL)
+    pad(note, 16)
+    note.set_no_show_all(True)
+    note.show()
+    overlay.add_overlay(note)
+    overlay.set_overlay_pass_through(note, True)
+    text.get_buffer().connect("changed", lambda buf: note.set_visible(buf.get_char_count() == 0))
+    text.set_tooltip_text(placeholder or "Text")
+    return overlay, text, note
+
+
+def read(widget):
+    buf = widget.get_buffer()
+    return buf.get_text(*buf.get_bounds(), True)
+
+
+def put(widget, text, *, end=False):
+    buf = widget.get_buffer()
+    buf.set_text(text)
+    pos = buf.get_end_iter() if end else buf.get_start_iter()
+    buf.place_cursor(pos)
+    widget.scroll_to_mark(buf.get_insert(), 0, True, 0, 1 if end else 0)
+
+
+class Preview(Gtk.DrawingArea):
+    def __init__(self):
+        super().__init__()
+        self.set_name("preview")
+        self.frame = self.point = None
+        self.on_pick = None
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("draw", self.paint)
+        self.connect("button-press-event", self.pick)
+
+    def display(self, frame, point):
+        self.frame, self.point = frame, point
+        self.queue_draw()
+
+    def layout(self):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        im = self.frame.pixbuf
+        scale = min(w / im.get_width(), h / im.get_height())
+        iw, ih = scale * im.get_width(), scale * im.get_height()
+        return (w - iw) / 2, (h - ih) / 2, iw, ih, scale
+
+    def paint(self, widget, ctx):
+        if self.frame is None:
+            return
+        x, y, iw, ih, scale = self.layout()
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(scale, scale)
+        Gdk.cairo_set_source_pixbuf(ctx, self.frame.pixbuf, 0, 0)
+        ctx.paint()
+        ctx.restore()
+        if self.point:
+            px = x + self.point.x * iw / 1000
+            py = y + self.point.y * ih / 1000
+            for color, width in [((1, 1, 1), 8), ((0.92, 0.24, 0.12), 4)]:
+                ctx.set_source_rgb(*color)
+                ctx.set_line_width(width)
+                ctx.arc(px, py, 18, 0, 6.28319)
+                ctx.stroke()
+            ctx.arc(px, py, 3, 0, 6.28319)
+            ctx.fill()
+
+    def pick(self, _, event):
+        if self.frame is None or not self.on_pick:
+            return
+        x, y, iw, ih, _ = self.layout()
+        if x <= event.x < x + iw and y <= event.y < y + ih:
+            self.on_pick(round((event.x - x) / iw * 1000), round((event.y - y) / ih * 1000))
+
+
+def dialog(owner, title, action, risk=False, width=750, height=-1):
+    dlg = Gtk.Dialog(title=title, transient_for=owner, modal=True, destroy_with_parent=True)
+    dlg.set_default_size(width, height)
+    dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    ok = dlg.add_button(action, Gtk.ResponseType.OK)
+    ok.set_name("risk" if risk else "primary")
+    dlg.set_default_response(Gtk.ResponseType.CANCEL)
+    body = dlg.get_content_area()
+    body.set_spacing(16)
+    body.set_border_width(22)
+    return dlg, body, ok
+
+
+def confirm(owner, title, text, action, *, risk=False):
+    dlg, body, _ = dialog(owner, title, action, risk)
+    add(body, label(text, wrap=True))
+    dlg.show_all()
+    ok = dlg.run() == Gtk.ResponseType.OK
+    dlg.destroy()
+    return ok

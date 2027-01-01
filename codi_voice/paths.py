@@ -1,0 +1,48 @@
+"""Private per-user data. A voice session never reuses an agent's home."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from tempfile import mkstemp
+
+APP = "codi-voice"
+HOME = Path.home()
+DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / APP
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / APP
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", CACHE)) / APP
+WORK = DATA / "workspace"
+MODELS = DATA / "models"
+TOOLS = DATA / "engines"
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / APP / "settings.json"
+MODEL = MODELS / "Qwen3.5-4B-Q4_K_M.gguf"
+PROJECTOR = MODELS / "mmproj-Qwen3.5-4B-Q8_0.gguf"
+VOICE = MODELS / "en_US-ljspeech-medium.onnx"
+WHISPER = TOOLS / "whisper" / "whisper-cli"
+LLAMA = TOOLS / "llama" / "llama-server"
+OCR = TOOLS / "ocr/usr/bin/tesseract"
+
+
+def private(path: Path) -> Path:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink() or path.stat().st_uid != os.getuid():
+        raise RuntimeError(f"Choose a private folder for {path.name}")
+    if path.stat().st_mode & 0o077:
+        path.chmod(0o700)
+    return path
+
+
+def prepare() -> None:
+    for path in (DATA, CACHE, RUN, WORK, SETTINGS.parent):
+        private(path)
+
+
+def write_private(path: Path, text: str) -> None:
+    """Atomic replace with a private, newly allocated file."""
+    fd, name = mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)

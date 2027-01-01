@@ -1,0 +1,66 @@
+* { font-family: "Noto Sans", "DejaVu Sans", sans-serif; font-size: 21px; color: #18372f; }
+window, dialog, .background { background: #f3f5ef; }
+window.codi {background: #f3f5ef;}
+#brand { font-size: 33px; font-weight: 800; letter-spacing: -1.1px; color: #143b34; }
+#title {font-size: 30px; font-weight: 700; letter-spacing:-.5px;}
+#status {font-size: 20px; font-weight: 500; color: #49635a;}
+#meta {color: #52695e; font-size: 18px;}
+#badge {color:#205745; font-weight: 700; background: #dfece2; border-radius: 22px; padding: 8px 17px; font-size: 18px;}
+#notice {color: #745119; font-size: 20px;}
+#privacy { font-size: 18px; color:#567066; }
+button {border: 0; background: #e4eae2; border-radius: 16px; box-shadow: none; padding: 9px 19px; min-height: 38px; transition: background 130ms;}
+button label {font-size: 21px; font-weight: 600;}
+button:hover {background: #d8e4db;}
+button:active {background: #c3d3c7;}
+button:disabled label, button:disabled image {opacity:.42;}
+button:focus {outline: 3px solid #5a9c82; outline-offset: -4px;}
+button#primary { background: #155342; }
+button#primary label, button#primary image { color: #fffef6; }
+button#primary:hover {background:#216c56;}
+button#plain {background: transparent;}
+button#plain:hover {background:#e1e8df;}
+button#risk {background:#bd422d;}
+button#risk label {color:white;}
+#tabs {background:#e2e8df; border-radius:22px; padding:5px;}
+#tabs button {padding: 10px 16px; background:transparent; border-radius: 17px;}
+#tabs button label, #tabs button image {font-size:22px; color:#4d6057;}
+#tabs button:hover {background:#eaf0e8;}
+#tabs button:checked {background:#fffefa; box-shadow: 0 1px 3px rgba(16,49,39,.12);}
+#tabs button:checked label, #tabs button:checked image {color:#153e32; font-weight:800;}
+#panel {background: #fffefa; border-radius:26px; border:1px solid #dfe5db;}
+#voice {background-image:linear-gradient(150deg,#205b49,#103b34);border-radius:26px;}
+#voice label, #voice checkbutton label { color: #f5f8ec; }
+#voice #sub {color:#d3e7db; font-size:20px;}
+#voice #kicker {color:#ceefae; font-weight:800; font-size:17px;letter-spacing:2px;}
+#voice #time {color:#eaffd8; font-size:30px; font-weight:700; font-feature-settings:"tnum";}
+#voice button {background: #376657;}
+#voice button label, #voice button image {color:#f8fff5;}
+#voice button:hover {background:#4c7968;}
+#voice button#record {background:#d5f6a5; padding:12px 19px; border-radius:22px;min-height:52px;}
+#voice button#record:hover {background: #e7ffbf;}
+#voice button#record label,#voice button#record image {color:#193d2e; font-size:24px; font-weight:800;}
+#voice button#listening {background: #ffd4be; padding:12px 19px; border-radius:22px; min-height:52px;}
+#voice button#listening label, #voice button#listening image {color:#7b281b;font-size:24px;font-weight:800;}
+checkbutton check {min-width:26px; min-height:26px; margin-right:8px; border-radius:7px; background:#ffffff;border:1px solid #a8b5ae;}
+checkbutton check:checked {background:#457460;color:#fff;}
+#voice checkbutton check:checked {background:#cff4a8;color:#13382c;}
+checkbutton label {font-size:20px;}
+#entry {background:#f1f4ee; border:1px solid #dce5d9;border-radius:17px;}
+textview, textview text {font-size:25px;background:transparent; color:#192f2a;caret-color:#13513f;}
+textview#response text {font-size:24px;color:#19493a;}
+textview text selection {background:#14644f;color:#fff;}
+#placeholder {font-size:24px;color:#73847a;}
+#preview {background:#102e29;border-radius:15px;}
+separator {background:#dfe7dc;min-height:1px;}
+scrollbar slider {background:#a3b4a4;border-radius:8px;min-width:7px;min-height:25px;}
+progressbar trough {background: #376258; min-height:8px; border:none;border-radius:8px;}
+progressbar progress {background:#bff59d;min-height:8px; border:none;border-radius:8px;}
+.compact * {font-size:17px;}
+.compact button {padding:6px 12px;min-height:32px;}
+.compact button label, .compact #tabs button label, .compact #voice #sub, .compact #status, .compact checkbutton label {font-size:17px;}
+.compact #title, .compact #brand {font-size:24px;}
+.compact #voice button#record, .compact #voice button#listening {min-height:38px;padding:8px 12px;}
+.compact #voice button#record label, .compact #voice button#listening label,.compact textview text, .compact textview#response text, .compact #placeholder {font-size:20px;}
+.compact #privacy,.compact #meta,.compact #badge {font-size:15px;}
+textview#draft, textview#draft text {background-color:#f1f4ee; border-radius:16px;}
+button image {margin-right:7px;}

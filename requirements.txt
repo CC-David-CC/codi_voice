@@ -1,0 +1,3 @@
+# Use Ubuntu's system Python with its Gtk and PyGObject bindings.
+piper-tts==1.9.3
+websockets==16.1.1

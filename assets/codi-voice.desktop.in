@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Codi Voice
+GenericName=Voice and Screen Assistant
+Comment=Dictate, talk, inspect a window and make private meeting notes
+Exec="@COMMAND@"
+Icon=@ICON@
+Terminal=false
+StartupNotify=true
+StartupWMClass=CodiVoice
+Categories=Office;
+Keywords=Microphone;Speech;Transcribe;Dictate;Screen;Assistant;Meeting;QCodex;
+Actions=Dictate;Screen;Notes;
+
+[Desktop Action Dictate]
+Name=Dictate
+Exec="@COMMAND@" --dictate
+
+[Desktop Action Screen]
+Name=Ask about a window
+Exec="@COMMAND@" --screen
+
+[Desktop Action Notes]
+Name=Meeting notes
+Exec="@COMMAND@" --notes

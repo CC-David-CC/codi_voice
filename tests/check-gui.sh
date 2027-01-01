@@ -1,0 +1,26 @@
+#!/bin/bash
+# Exercise real X11 input and GTK on a new display with a disposable home.
+set -euo pipefail
+umask 077
+out=${1:-$(mktemp -d /tmp/codi-screens.XXXXXXXX)}
+mkdir -p "$out"
+export GUI_TEST
+GUI_TEST=$(realpath "$out")
+cd "$(dirname "$0")/.."
+export CODI_PYTHON=${CODI_PYTHON:-${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice/venv/bin/python}
+test -x "$CODI_PYTHON"
+tmp=$(mktemp -d /tmp/codi-x11.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" GDK_BACKEND=x11
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+unset DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME WAYLAND_DISPLAY
+xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run-session -- bash -eu -c '
+    export CODI_TEST_DISPLAY="$DISPLAY"
+    xfwm4 --compositor=off >"$GUI_TEST/wm.log" 2>&1 &
+    wm=$!
+    trap "kill $wm 2>/dev/null || true" EXIT
+    sleep 0.7
+    kill -0 "$wm"
+    "$CODI_PYTHON" -um tests.desktop_check --output "$GUI_TEST"
+'
+printf 'Screens written in %s\n' "$GUI_TEST"
