@@ -14,6 +14,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gtk
 
+from . import policy
 from .bridge import Point
 
 PRIVATE_CLASSES = (
@@ -86,6 +87,7 @@ def inspect_window(xid):
 
 def windows(own):
     """List eligible windows on the current desktop without capturing any pixels."""
+    policy.require("screen")
     if not isinstance(Gdk.Display.get_default(), GdkX11.X11Display):
         raise RuntimeError("Choose an X11 desktop for window capture.")
     choices = []
@@ -129,6 +131,7 @@ class Frame:
 
 
 def capture(own=None, *, expected=None):
+    policy.require("screen")
     target = active(own)
     if expected is not None and target != expected:
         raise RuntimeError("The selected window lost focus. Choose it again.")
@@ -140,6 +143,7 @@ def capture(own=None, *, expected=None):
         src = src.scale_simple(
             round(src.get_width() * scale), round(src.get_height() * scale), GdkPixbuf.InterpType.BILINEAR
         )
+    policy.audit("screen_capture")
     return Frame(target, src)
 
 
@@ -198,6 +202,7 @@ def _x_input(target: Target, point: Point | None):
 
 
 def paste(target: Target, text):
+    policy.require("paste")
     if not target.owner or target != active():
         raise RuntimeError("Window changed. Use Copy or return to the intended app first.")
     msg = single_line(text) if target.terminal else text
@@ -206,10 +211,12 @@ def paste(target: Target, text):
     copy(msg)
     Gdk.Display.get_default().sync()
     _x_input(target, None)
+    policy.audit("paste")
 
 
 def reviewed_click(frame: Frame, point: Point):
     """Do not remap coordinates across a window resize or changed content."""
+    policy.require("control")
     if not point.can_confirm:
         raise RuntimeError("Tap the preview to place this marker before confirming.")
     fresh = capture()
@@ -220,3 +227,4 @@ def reviewed_click(frame: Frame, point: Point):
     if not (0 <= point.x <= 1000 and 0 <= point.y <= 1000):
         raise ValueError("Invalid point")
     _x_input(frame.target, point)
+    policy.audit("click")

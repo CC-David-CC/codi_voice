@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from gi.repository import Gtk, Pango
 
-from . import bridge, servers
+from . import bridge, policy, servers
 from .terminal_view import background, later
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row
 from .workspace import Scope, directory
@@ -294,7 +294,7 @@ def locations(p):
 
         def run():
             results = []
-            for product in bridge.PROVIDERS:
+            for product in policy.current.providers:
                 if token.is_set():
                     return ""
                 conn = servers.Connection(m, product)
@@ -335,7 +335,8 @@ def locations(p):
             dlg.response(Gtk.ResponseType.CANCEL)
 
     create = add(edit, button("Create ~/Projects", make_folder))
-    add(controls, button("Add server", add_host, "list-add-symbolic"))
+    if policy.current.hosts is None or policy.current.hosts:
+        add(controls, button("Add server", add_host, "list-add-symbolic"))
     add(controls, button("Test", test))
     remove = add(controls, button("Remove", forget))
     hosts.connect("changed", load)

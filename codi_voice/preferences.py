@@ -7,7 +7,7 @@ import subprocess
 
 from gi.repository import Gtk, Pango
 
-from . import archive, audio, paths
+from . import archive, audio, paths, policy
 from .ui_parts import add, column, dialog, label, pad, row
 
 
@@ -36,6 +36,8 @@ def options():
             defaults[key] = value
     except OSError, ValueError, AttributeError:
         pass
+    for field in ("meeting_days", "other_days"):
+        defaults[field] = policy.current.retention(defaults[field])
     return defaults
 
 
@@ -83,6 +85,13 @@ def settings(owner):
         return content
 
     speech = page("General")
+    if policy.current.managed:
+        explain(
+            speech,
+            "Managed on this computer. Permitted assistants include "
+            + (", ".join(policy.current.providers) or "none")
+            + ".",
+        )
     options = owner.options
     fields = {}
     for key, text in (
@@ -92,6 +101,8 @@ def settings(owner):
         ("say", "Read Talk replies aloud"),
         ("chat_say", "Read my new chat replies aloud while I’m here"),
     ):
+        if key == "chat_say" and not policy.current.providers:
+            continue
         field = add(speech, Gtk.CheckButton(label=text))
         field.set_active(options[key])
         fields[key] = field.get_active
@@ -101,6 +112,8 @@ def settings(owner):
     )
     sound = page("Audio")
     for kind, key, title in (("sources", "microphone", "Microphone"), ("sinks", "output", "Output")):
+        if key == "microphone" and not policy.allowed("microphone"):
+            continue
         current = options[key]
         available = {"@default": "System default", **devices(kind)}
         if current and current not in available:
@@ -116,10 +129,16 @@ def settings(owner):
     storage = page("Recordings")
     explain(
         storage,
-        "All five modes save audio locally, including stopped takes and unsent messages. Files are unencrypted. Choose how long to keep new recordings.",
+        "All enabled recording modes save unencrypted audio locally, including stopped takes and unsent messages. "
+        + (
+            "Your administrator sets the lifetime of new recordings."
+            if policy.current.recording_days is not None
+            else "Choose how long to keep new recordings."
+        ),
     )
     for key, title in (("meeting_days", "Meetings"), ("other_days", "Other modes")):
         field = choice(storage, title, archive.RETENTION, options[key])
+        field.set_sensitive(policy.current.recording_days is None)
         fields[key] = lambda field=field: int(field.get_active_id())
     explain(
         storage,

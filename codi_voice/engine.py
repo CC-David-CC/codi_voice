@@ -285,13 +285,14 @@ def transcribe(wav, stop, cpu=False, quick=False, *, timed=False):
 
 
 def _whisper(wav, stop, cpu, quick, output=None):
+    fds = (wav,) if isinstance(wav, int) else ()
     model = "ggml-base.en-q5_1.bin" if quick else "ggml-small.en-q5_1.bin"
     args = [
         paths.WHISPER,
         "-m",
         paths.MODELS / model,
         "-f",
-        str(wav),
+        f"/proc/self/fd/{wav}" if fds else str(wav),
         "-t",
         "6",
         "-l",
@@ -310,6 +311,7 @@ def _whisper(wav, stop, cpu, quick, output=None):
         p = sp.Popen(
             args + (["-ng"] if backend == "cpu" else []),
             env=native_env(paths.WHISPER),
+            pass_fds=fds,
             stdout=sp.PIPE,
             stdin=sp.DEVNULL,
             stderr=sp.DEVNULL,
@@ -353,22 +355,30 @@ class Speaker:
             from piper_tts import PiperVoice
 
             self.voice = PiperVoice.load(paths.VOICE)
-        with wave.open(str(dest), "wb") as f:
+        with wave.open(dest if hasattr(dest, "write") else str(dest), "wb") as f:
             self.voice.synthesize_wav(text, f)
 
     def speak(self, text, stop):
         plain = re.sub(r"\x60{3}.*?\x60{3}", "Code shown on screen.", text, flags=re.DOTALL)
         plain = re.sub(r"[*#_\x60]", "", plain)
-        with tempfile.TemporaryDirectory(dir=paths.CACHE) as temp:
-            out = Path(temp) / "reply.wav"
+        with os.fdopen(os.memfd_create("codi-speech", os.MFD_CLOEXEC), "w+b") as out:
             for fragment in split_text(plain, 380):
                 check(stop)
+                out.seek(0)
+                out.truncate()
                 self.synthesize(fragment, out)
+                out.seek(0)
                 check(stop)
                 args = ["paplay"]
                 if self.device:
                     args.append("--device=" + self.device)
-                p = sp.Popen(args + [str(out)], stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+                p = sp.Popen(
+                    args + [f"/proc/self/fd/{out.fileno()}"],
+                    pass_fds=(out.fileno(),),
+                    stdin=sp.DEVNULL,
+                    stdout=sp.DEVNULL,
+                    stderr=sp.DEVNULL,
+                )
                 try:
                     while p.poll() is None:
                         stop.wait(0.08)

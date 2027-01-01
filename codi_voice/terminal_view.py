@@ -9,7 +9,7 @@ import threading
 import gi
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-from . import chats, desktop, native, paths, touch
+from . import chats, desktop, native, paths, policy, touch
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
 
 try:
@@ -143,7 +143,7 @@ class Terminal:
 class TerminalBook:
     def __init__(self, pane, sheet):
         self.pane = pane
-        self.enabled = True
+        self.enabled = policy.allowed("terminal") and Vte is not None
         self.expanded = False
         self.active = []
         self.current = None
@@ -207,7 +207,7 @@ class TerminalBook:
         p.keyboard.set_sensitive(not w.busy)
         p.clear_draft.set_visible(bool(terminal and read(p.draft).strip()))
         p.clear_draft.set_sensitive(not w.busy)
-        p.switcher.set_visible(not blocked)
+        p.switcher.set_visible(not blocked and policy.allowed("terminal"))
         p.switcher.set_label("Transcript" if terminal else "Terminal")
         p.switcher.set_sensitive(not w.busy)
         p.expand.set_visible(bool(live))
@@ -244,7 +244,7 @@ class TerminalBook:
                 live.term.set_input_enabled(not w.busy and not w.select_text.get_active())
         else:
             p.notice.set_visible(True)
-        p.owner.chat_new.set_sensitive(not w.busy)
+        p.owner.chat_new.set_sensitive(not w.busy and policy.allowed("agent_tasks"))
 
     def expand(self, value=None):
         p = self.pane
@@ -319,7 +319,7 @@ class TerminalBook:
 
     def toggle(self):
         p = self.pane
-        if p.owner.busy:
+        if p.owner.busy or not policy.allowed("terminal"):
             return
         self.enabled = not self.enabled
         p._render()
@@ -333,7 +333,7 @@ class TerminalBook:
     def open(self):
         p = self.pane
         w = p.owner
-        if w.busy or self.current or Vte is None or p.archived:
+        if w.busy or self.current or Vte is None or p.archived or not policy.allowed("terminal"):
             return
         shown = p.view.chat if p.view else None
         target = p.endpoint()

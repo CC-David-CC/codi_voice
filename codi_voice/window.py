@@ -18,6 +18,7 @@ from . import (
     markers,
     meeting_view,
     paths,
+    policy,
     preferences,
     projects,
     screen_view,
@@ -80,6 +81,8 @@ def clean_reply(text):
 
 class VoiceWindow(Gtk.ApplicationWindow):
     def __init__(self, application, original_target=None):
+        if policy.current.shared:
+            raise PermissionError("This profile only allows a shared session.")
         super().__init__(application=application, title="Codi Voice")
         self.get_style_context().add_class("codi")
         self.set_icon_from_file(str(ICON))
@@ -115,6 +118,14 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.connect("key-press-event", self.keypress)
         self.connect("notify::is-active", self.focus_changed)
         self.get_child().show_all()
+        self.tabs["Screen"].set_visible(policy.allowed("screen"))
+        self.tabs["Chats"].set_visible(bool(policy.current.providers))
+        self.save_button.set_visible(policy.allowed("files"))
+        self.mic.set_visible(policy.allowed("microphone"))
+        if policy.current.managed:
+            self.set_title("Codi Voice • Managed")
+            if len(policy.current.providers) == 1:
+                self.external.set_label(f"Ask {policy.current.providers[0]}")
         self.choose("Dictate", initial=True)
         self.show()
         if self.meetings.recovered:
@@ -278,7 +289,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         self.work_button.set_no_show_all(True)
         self.cancel = add(foot, button("Stop", self.abort, "process-stop-symbolic", "risk"))
-        self.hint = add(foot, label("F8  Microphone     Esc  Stop", "privacy"))
+        self.hint = add(
+            foot,
+            label(
+                "F8  Microphone     Esc  Stop" if policy.allowed("microphone") else "Microphone disabled",
+                "privacy",
+            ),
+        )
         self.tabs_busy = [
             self.external,
             self.pref,
@@ -419,6 +436,11 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.mic.set_sensitive(not self.busy or self.recording)
 
     def choose(self, mode, initial=False):
+        if (mode == "Screen" and not policy.allowed("screen")) or (
+            mode == "Chats" and not policy.current.providers
+        ):
+            self.info("This mode is disabled in the current profile.")
+            return
         if self._choosing or self.busy:
             return
         self._choosing = True
@@ -454,7 +476,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.chat.enter()
             return
         self.info(
-            "Microphone audio is saved locally in Recordings."
+            "This profile allows typed input only."
+            if not policy.allowed("microphone")
+            else "Microphone audio is saved locally in Recordings."
             if mode != "Screen"
             else "Only the selected app window will be captured."
         )
@@ -470,12 +494,17 @@ class VoiceWindow(Gtk.ApplicationWindow):
             else "Stop this operation."
         )
         self.chat_new.set_visible(in_chats)
-        self.external.set_visible(not in_chats)
+        self.external.set_visible(
+            not in_chats
+            and policy.allowed("agent_tasks")
+            and bool(policy.current.providers)
+            and (mode != "Screen" or policy.allowed("share_image"))
+        )
         self.pages.set_visible_child_name("chats" if in_chats else "local")
         if in_chats:
             self.chat.sync()
             return
-        self.badge.set_text("On device")
+        self.badge.set_text("Managed · Local" if policy.current.managed else "On device")
         _, title, hint, sub = MODES[mode]
         voice = mode in ("Screen", "Talk")
         self.heading.set_text(title)
@@ -513,14 +542,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
             }[mode]
         )
         setup = mode == "Meeting" and not self.recording
-        self.file_button.set_visible(setup)
-        self.system_audio.set_visible(setup)
+        self.file_button.set_visible(setup and policy.allowed("files"))
+        self.system_audio.set_visible(setup and policy.allowed("computer_audio"))
         self.labels.set_visible(setup)
         self.names_button.set_visible(mode == "Meeting")
         self.find_button.set_visible(mode == "Meeting")
-        self.hands.set_visible(mode == "Talk")
+        self.hands.set_visible(mode == "Talk" and policy.allowed("hands_free"))
         self.capture_button.set_visible(mode == "Screen")
-        self.pin_button.set_visible(mode == "Screen" and self.frame is not None)
+        self.pin_button.set_visible(
+            mode == "Screen" and self.frame is not None and policy.allowed("control")
+        )
         self.pin_button.set_label("Review point" if self.point else "Mark control")
         self.preview.display(self.frame, self.point)
         self.stage.set_visible_child_name("image" if self.frame else "waves")
@@ -543,6 +574,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 "Meeting": "Make notes",
             }[mode]
         )
+        self.primary.set_visible(mode != "Dictate" or policy.allowed("paste"))
+        if mode == "Dictate" and not policy.allowed("paste"):
+            self.subtext.set_text(
+                "Speak or type, then check your words."
+                if policy.allowed("microphone")
+                else "Type a draft and choose Read aloud."
+            )
         self.primary.get_accessible().set_description(
             f"Paste into {self.original.app}"
             if self.original and mode == "Dictate"
@@ -683,6 +721,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("Could not save a bookmark. Recording continues.")
 
     def toggle_mic(self):
+        if not policy.allowed("microphone"):
+            self.info("Microphone access is disabled in this profile.")
+            return
         if self.mode == "Chats" and (self.chat.machines.error or not self.chat.mic.get_visible()):
             return
         if self.recording:
@@ -711,7 +752,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         meeting = self.mode == "Meeting"
         mode = self.mode
-        system = meeting and self.system_audio.get_active()
+        system = meeting and policy.allowed("computer_audio") and self.system_audio.get_active()
         meeting_job = None
         if meeting:
             try:
@@ -720,7 +761,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             except OSError, ValueError, RuntimeError:
                 self.info("Could not reserve a meeting folder. Check your storage.")
                 return
-        auto = self.mode == "Talk" and self.hands.get_active()
+        auto = self.mode == "Talk" and policy.allowed("hands_free") and self.hands.get_active()
         self.finish = threading.Event()
         self.capture_state = state = audio.Controls()
         style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
@@ -785,6 +826,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 location = (
                     meeting_location if meeting else audio.new_recording(mode, self.options["other_days"])
                 )
+                policy.audit("capture_start", mode)
                 tracks = audio.capture(
                     location,
                     devices,
@@ -796,10 +838,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
                     notify=warn,
                     controls=state,
                 )
+                policy.audit("capture_stop", mode)
             except OSError as exc:
+                policy.audit("capture_failed", mode)
                 raise RuntimeError(
                     "Recording interrupted. Check free space, audio devices and Recordings."
                 ) from exc
+            except Exception:
+                policy.audit("capture_failed", mode)
+                raise
             if meeting:
                 return tracks
             GLib.idle_add(transcribing)
@@ -926,6 +973,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job("Speaking. The microphone is off.", lambda s, _: self.speaker.speak(text, s), done)
 
     def import_wav(self):
+        if not policy.allowed("files"):
+            return
         dialog_ = Gtk.FileChooserNative.new(
             "Open recording", self, Gtk.FileChooserAction.OPEN, "Open", "Cancel"
         )
@@ -957,6 +1006,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.info("Copied to the system clipboard.")
 
     def save(self):
+        if not policy.allowed("files"):
+            return
         choice = Gtk.FileChooserNative.new(
             "Save locally", self, Gtk.FileChooserAction.SAVE, "Save", "Cancel"
         )
@@ -970,6 +1021,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             content = "\n\n".join(v for v in (memo, read(self.result), read(self.draft)) if v)
             try:
                 paths.write_private(Path(filename), content.rstrip() + "\n")
+                policy.audit("export", self.mode)
                 self.info("Saved a local text file.")
             except OSError:
                 self.info("That location isn’t writable.")
@@ -1013,6 +1065,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         GLib.timeout_add(wait_ms, act)
 
     def paste_back(self):
+        if not policy.allowed("paste"):
+            return
         if not self.original:
             return
         target = self.original
@@ -1037,10 +1091,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.show_other(430, paste)
 
     def capture_window(self, then=None):
+        if not policy.allowed("screen"):
+            return
         screen_view.choose(self, then)
 
     def find_point(self):
-        if not self.frame:
+        if not self.frame or not policy.allowed("control"):
             return
         if self.point:
             self.review_point(self.point)
@@ -1081,7 +1137,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job("Locating one control on this device…", work, ready)
 
     def review_point(self, point):
-        if self.busy or not self.frame:
+        if self.busy or not self.frame or not policy.allowed("control"):
             return
         frame = self.frame
         self.point = point
@@ -1139,7 +1195,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.show_other(520, action)
 
     def external_dialog(self):
-        if self.busy:
+        if (
+            self.busy
+            or not policy.allowed("agent_tasks")
+            or not policy.current.providers
+            or (self.mode == "Screen" and not policy.allowed("share_image"))
+        ):
             return
         if self.mode == "Screen" and not self.frame:
             self.capture_window(self.external_dialog)
@@ -1152,8 +1213,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         dlg, body, submit = dialog(self, "Review assistant request", "Send once", width=875, height=620)
         menu = Gtk.ComboBoxText()
-        menu.append("QCodex", "QCodex Pilot  ·  KSU account")
-        menu.append("Codex", "OpenAI Codex  ·  OpenAI account")
+        for product in policy.current.providers:
+            menu.append(
+                product,
+                "QCodex Pilot  ·  KSU account"
+                if product == "QCodex"
+                else "OpenAI Codex  ·  OpenAI account",
+            )
         menu.set_active(0)
         add(body, menu)
         note = label(
@@ -1184,7 +1250,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         text, product = read(draft).strip(), menu.get_active_id()
         send_image = confirmed and attach.get_active() and self.frame
         dlg.destroy()
-        if not confirmed or not text:
+        if not confirmed or not text or (self.frame and not send_image):
             return
         png = send_image.png() if send_image else None
 
@@ -1201,7 +1267,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.dialogue[self.mode].append((text, product, clean_reply(reply.text)))
                 if self.mode in ("Talk", "Screen"):
                     put(self.draft, "")
-            self.point = reply.point if png else None
+            self.point = reply.point if png and policy.allowed("control") else None
             self.refresh()
             self.info(f"{product} replied. No desktop action was taken.")
             if self.mode == "Talk" and self.options["say"]:

@@ -14,7 +14,7 @@ import time
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
-from . import __version__, paths
+from . import __version__, paths, policy
 from .engine import check
 
 PROVIDERS = {"QCodex": "ncodex_webos", "Codex": "openai"}
@@ -217,6 +217,10 @@ class Session:
         return config.get("model")
 
     def start(self, with_image):
+        policy.require_provider(self.product)
+        policy.require("agent_tasks")
+        if with_image:
+            policy.require("share_image")
         self.can_mark = bool(with_image)
         result = self.call("thread/start", thread_params(with_image), 45)
         self.thread = result["thread"]["id"]
@@ -232,6 +236,7 @@ class Session:
     def ask(self, text, image):
         self.start(bool(image))
         check(self.stop)
+        policy.audit("prompt", self.product)
         answer = self.call("turn/start", {"threadId": self.thread, "input": turn_input(text, image)})
         self.turn = answer["turn"]["id"]
         deadline = time.monotonic() + 175
@@ -281,10 +286,12 @@ class Session:
 
 
 def endpoint(product, stop, *, start=False, connection=None):
-
+    policy.require_provider(product)
     if connection and connection.product != product:
         raise RuntimeError("Choose a server with the matching account.")
     machine = connection.machine if connection else None
+    if machine and machine.alias and not policy.current.permits_host(machine.alias):
+        raise PermissionError("SSH to this computer is disabled.")
     sock = connection.ensure(stop) if connection else socket_path(product)
     if not sock.is_socket() and start and not (machine and machine.alias):
         cli = "qcodex-pilot" if product == "QCodex" else "codex"
@@ -330,6 +337,7 @@ def connect(product, stop, *, start=False, connection=None):
         session = Session(ws, product, stop, machine)
         try:
             session.initialize()
+            policy.audit("connect_ssh" if machine and machine.alias else "connect_local", product)
             yield session
         finally:
             with suppress(OSError, ConnectionClosed):

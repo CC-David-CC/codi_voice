@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "profile": "managed",
+  "allow": [],
+  "providers": ["Codex"],
+  "audit": true
+}

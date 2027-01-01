@@ -1,0 +1,76 @@
+# Choosing a Codi Voice setup
+
+Codi Voice is a development release for Ubuntu and X11. The controls below apply to this application. They do not lock the operating system, control other programs or establish regulatory compliance. Use synthetic data for evaluation before approving a deployment for sensitive work.
+
+| Setting | Starting point | What to verify |
+| --- | --- | --- |
+| An individual with a private computer | Personal, the default | All five modes retain audio by default, even canceled takes. Review retention and the sign-in used for Chats. |
+| Taking turns with friends | Shared speaking session | Ask first. No personal history, account, generated answer or desktop action is available in this window. Clear before passing the device. |
+| A child using a device independently | A separate, restricted OS account with [Shared](policies/shared.json) | Use approved devices and external account controls. Keep the adult session locked. Establish who may listen, speak or record. |
+| Teaching, interviews or meetings | [Local](policies/local.json) | Obtain permission, check the mic meter and play a short test. Check original audio behind each finding. Decide how to handle names, corrections and disposal. |
+| Reading project status | [History](policies/history.json) | Check the selected account. This example enables local Codex history and disables agent instructions. |
+| A team using a named host | [Team](policies/team.json) | Replace the example alias and check permissions on the target. This example allows reviewed messages through QCodex and keeps native terminals disabled. |
+| An organization with sensitive, regulated or government data | Start with a separate lab using [Local](policies/local.json) and no sensitive content | Complete the deployment review below before production. A local model alone does not satisfy a data-handling policy. |
+
+## Shared sessions
+
+Use the application's **Shared speaking session** desktop action or run `codi-voice --shared`. This is an optional, separate window. The personal app and its five modes keep their own recording settings. Starting Shared does not close a personal window or sign anyone out. For unattended use, give the person a separate restricted OS login. Never hand over an unlocked administrator or developer account.
+
+![Shared practice on a test desktop](shared.png)
+
+Choose a story idea, tap **Speak** and then **Finish**. Listening stops automatically after 30 seconds. Tap **Read my words**, **Clear** or **Next idea**. Text clears on focus loss, exit or after about one minute outside an active operation. During listening or playback, losing focus also requests cancellation. Shared only reads the built-in prompts or a local transcription. Recognition can be wrong. It has no remote chat, open-ended model, file browser, clipboard button, named meeting, speaker identification or automatic listening. An empty `allow` list leaves only the built-in prompts and playback.
+
+The microphone and speech playback use anonymous [Linux memory files](https://man7.org/linux/man-pages/man2/memfd_create.2.html). No WAV is added to the archive. These are not guarantees of secure erasure. Screen captures, other processes, memory dumps, swap and hibernation are outside the app. In particular, [X11 clients can have broad access to a display](https://www.x.org/guide/communication/). Enforce isolation at the operating system or device level.
+
+## Deployment policy
+
+Use the examples as starting points. Installing the application does not install an administrator policy. The default is Personal when `/etc/codi-voice` is absent. With this directory present, the launcher requires `/etc/codi-voice/policy.json`. Both the directory and the regular file must be owned by root, free of symlinks and unwritable by group and others. Make the file readable by users. An invalid configuration stops startup. No environment variable or CLI flag replaces an installed policy. The `--shared` flag can only reduce access.
+
+1. Run the validator as the user. The example below only inspects candidate files.
+
+   ```bash
+   ~/.local/bin/codi-voice --check-policy docs/policies/local.json
+   ~/.local/bin/codi-voice --policy
+   ```
+
+2. Have an administrator review the JSON and deploy it through the organization's configuration tooling. Use a root-owned directory with mode 0755 and a file with mode 0644. Never place secrets in the file. Stage changes on the same filesystem, validate them and use atomic replacement. Keep the last approved configuration for rollback.
+3. Close **both** Codi windows and verify the old processes have exited. Restart after a policy change. Running sessions retain their original configuration. Compare `--policy` with the approved settings. To roll back, restore the previous valid policy and restart. Removing the entire policy directory returns to Personal and widens access.
+4. Validate with a clean OS account. Launch the permitted actions, try each denied action from the menu, command line and keyboard, verify the output device and check the recording policy. The [test matrix](validation.md) describes the isolated fixtures.
+
+### Version 1 fields
+
+Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate list entries, malformed values and incompatible permissions are rejected. `version` must be the integer `1`. Set `profile` to `managed` or `shared`. Omitted lists are empty.
+
+| Field | Controls |
+| --- | --- |
+| `allow` | List of optional capabilities below. Managed still supports typing, local conversation, reviewing the user's existing meetings and recordings, clipboard copy, and local read-aloud. Shared supports only optional microphone use. |
+| `providers` | Allowed app-server profiles, `QCodex` or `Codex`. Listing one permits opening that local history. The server owns the login, model and project tools. |
+| `ssh_hosts` | Exact SSH aliases or `user@host` entries. Empty disables SSH. Requires a provider. The system's SSH configuration, DNS and known hosts determine the actual endpoint. Independently administer those and enforce an outbound network policy. |
+| `recording_days` | Optional fixed retention for new archived WAVs, including imports. Set 1, 7, 30, 90, 365 or 0 for indefinite. Omit to allow user preferences. Prior files keep their existing metadata. Shared does not accept this field. |
+| `audit` | Optional boolean. Emit best-effort categorical events to local syslog, default false. Events can describe app start, capture, connection, prompt, terminal, screen, click, paste, export or interruption. Event data excludes audio, request and answer text, host names, file paths, identifiers and credentials. The OS may add process and account metadata. |
+
+| Capability | Effect |
+| --- | --- |
+| `microphone` | User-initiated microphone capture. Managed records to disk. Shared uses a short temporary turn. |
+| `computer_audio` | Adds separate playback capture to a meeting. Requires microphone. The audio system controls routing and can remap what an input contains. |
+| `hands_free` | Enables opt-in repeated microphone turns in Talk. Requires microphone. |
+| `global_shortcut` | Permits opt-in system-wide voice shortcuts when available. Requires microphone. |
+| `screen` | Allows choosing and capturing a window. |
+| `control` | Enables the reviewed click path. Requires screen. |
+| `paste` | Enables reviewed paste into another application. |
+| `files` | Enables Codi's WAV import and text export dialogs and file-manager shortcuts. |
+| `agent_tasks` | Enables one-off and saved assistant instructions. Requires a provider. These can use project tools, account credits and networks. |
+| `share_image` | Enables the explicit one-off image checkbox. Requires screen and agent tasks. |
+| `terminal` | Embeds the native client with its own input, commands, permissions, login behavior and approvals. Requires agent tasks. |
+
+Each permission covers a Codi feature. In particular, disabling file dialogs, desktop paste, screen sharing or terminal embedding is not data loss prevention. Users can copy text, and an enabled agent can access other data and services through its own tools. Terminal input travels directly to the native client. Disable providers entirely when external inference is unacceptable. Keep local-only machines offline through independent network controls. An alias allowlist alone cannot constrain a user who controls the SSH client configuration.
+
+## Before production use
+
+- Establish the allowed data types, purpose, retention, permissions, disclosure, review and escalation procedure. Use separate least-privileged accounts. Keep production data away from development and test profiles.
+- Use an administrator-controlled, versioned distribution. The default install lives in the user's home and a user with shell access could change it. Review code, model licenses, dependencies, build provenance, approved update sources and rollback. Record the exact tested version, hardware and configuration. [NIST's Secure Software Development Framework](https://csrc.nist.gov/pubs/sp/800/218/final) is a reference for planning a software assurance review.
+- Protect the device, swap, hibernation, displays, backups, remote access, microphone and outputs. The default archive and meeting database are unencrypted. Review single sign-on, endpoint isolation, package signatures and offline model provisioning separately. Codi supplies no organizational identity service, tenant isolation or validated cryptographic module.
+- Verify end-to-end retention. On launch Codi moves eligible expired WAV folders to Trash. Active jobs and unsafe folders are skipped. Trash, meeting text, names, revisions, exports, cached processing files, provider history, backups and logs have separate lifecycles. An app setting cannot enforce legal holds, secure disposal or deletion across systems.
+- Validate monitoring independently. Codi's optional events are best effort and omit native terminal contents, external agent activity, detailed approvals and downstream actions. They cannot serve as an authoritative audit log. Provider, system and administrator controls need separate evaluation.
+- Test offline startup, denied capabilities, power loss, disk exhaustion, headset changes, long sessions, access after logout and recovery on target hardware. Check accessibility with actual users and assistive technologies. Evaluate model error on the intended languages, microphones, distances, number of speakers and overlapping speech. Require human review before relying on a transcript or attribution.
+- Obtain independent privacy, security, accessibility and deployment review for the exact use case. No government authorization, sector-specific compliance, child-safety assurance or enterprise certification is claimed.

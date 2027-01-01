@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, diarize, paths, speakers
+from . import archive, diarize, paths, policy, speakers
 from .capture_state import RESERVE, Controls
 from .engine import check, terminate, transcribe
 from .speakers import stamp
@@ -32,6 +32,9 @@ PLAYBACK = "Computer"
 
 def new_recording(mode, days=0):
     """Reserve a private directory even for stopped, silent and unsent takes."""
+    if policy.current.shared:
+        raise PermissionError("Shared mode does not use the audio archive.")
+    days = policy.current.retention(days)
     if mode not in {"Meeting", "Talk", "Screen", "Dictate", "Chats"}:
         raise ValueError("Unknown recording mode.")
     root = paths.private(paths.RECORDINGS)
@@ -163,6 +166,11 @@ def device_choices(kind):
 
 
 def inputs(system_audio, microphone="", output=""):
+    policy.require("microphone")
+    if system_audio:
+        policy.require("computer_audio")
+    if not microphone and not policy.allowed("computer_audio"):
+        microphone = default_mic()
     devices = {MIC: microphone or "@DEFAULT_SOURCE@"}
     if microphone and microphone not in device_choices("sources"):
         raise RuntimeError("Selected microphone is unavailable. Reconnect it or change Settings.")
@@ -177,31 +185,56 @@ def inputs(system_audio, microphone="", output=""):
 
 
 def capture(
-    folder, devices, finish, stop, meter, *, hands_free=False, meeting=False, notify=None, controls=None
+    folder,
+    devices,
+    finish,
+    stop,
+    meter,
+    *,
+    hands_free=False,
+    meeting=False,
+    notify=None,
+    controls=None,
+    temporary_fd=None,
 ):
     """The UI explicitly arms each capture. Keep audio separate from speakers."""
+    policy.require("microphone")
+    if PLAYBACK in devices or any(value.endswith(".monitor") for value in devices.values()):
+        policy.require("computer_audio")
+    if hands_free:
+        policy.require("hands_free")
+    temporary = temporary_fd is not None
+    if policy.current.shared and not temporary:
+        raise PermissionError("Shared mode cannot save recordings.")
+    if temporary and (folder is not None or meeting or hands_free or set(devices) != {MIC}):
+        raise ValueError("Use just the microphone for a temporary turn.")
     if hands_free and meeting:
         raise ValueError("Hands-free listening is only available in Talk.")
     streams = {}
     channels = {}
     gate = VoiceGate()
-    limit = MEETING_LIMIT if meeting else 180
+    limit = 30 if temporary else MEETING_LIMIT if meeting else 180
     flush_at = 2.0
     controls = controls or Controls()
-    controls.prepare(Path(folder), devices)
-    free = shutil.disk_usage(folder).free
+    controls.prepare(None if temporary else Path(folder), devices)
+    free = RESERVE + 2 * RATE * limit if temporary else shutil.disk_usage(folder).free
     if free < RESERVE:
         raise RuntimeError("Free some disk space before recording. Your older audio is in Recordings.")
     start = time.monotonic()
     with ExitStack() as stack:
-        stack.enter_context(archive.capturing(folder))
+        if not temporary:
+            stack.enter_context(archive.capturing(folder))
         multiplexer = stack.enter_context(selectors.DefaultSelector())
         for label, device in devices.items():
             check(stop)
             if label not in (MIC, PLAYBACK):
                 raise ValueError("Unknown audio track.")
-            path = Path(folder) / (label + ".wav")
-            raw = stack.enter_context(path.open("xb"))
+            if temporary:
+                path = None
+                raw = stack.enter_context(os.fdopen(os.dup(temporary_fd), "wb"))
+            else:
+                path = Path(folder) / (label + ".wav")
+                raw = stack.enter_context(path.open("xb"))
             os.fchmod(raw.fileno(), 0o600)
             output = stack.enter_context(wave.open(raw, "wb"))
             output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
@@ -265,7 +298,7 @@ def capture(
                 if notify:
                     notify("Recording reached the time limit. Audio saved.")
                 break
-            if elapsed >= flush_at:
+            if not temporary and elapsed >= flush_at:
                 # A header written only at close can leave a long recording
                 # unreadable after a crash. Checkpoint playable WAVs as we go.
                 for _, writer, stream in channels.values():
@@ -315,6 +348,37 @@ def capture(
                 raise ValueError("No voice detected. Listening stopped.")
         check(stop)
     return streams
+
+
+def default_mic():
+    source = sp.check_output(["pactl", "get-default-source"], text=True, timeout=4).strip()
+    if not source or source.endswith(".monitor"):
+        raise RuntimeError("Select a microphone before listening.")
+    return source
+
+
+def short_take(finish, stop, meter, ready):
+    """Use an anonymous memory file. Even an interrupted process leaves no named clip."""
+    policy.require("microphone")
+    source = default_mic()
+    with os.fdopen(os.memfd_create("codi-mic", os.MFD_CLOEXEC), "w+b") as take:
+        policy.audit("capture_start", "Shared")
+        try:
+            capture(None, {MIC: source}, finish, stop, meter, temporary_fd=take.fileno())
+        except Exception:
+            policy.audit("capture_failed", "Shared")
+            raise
+        policy.audit("capture_stop", "Shared")
+        check(stop)
+        ready()
+        take.seek(0)
+        with wave.open(take, "rb") as clip:
+            if clip.getnframes() < RATE // 3:
+                raise ValueError("That was short. Try a few more words.")
+            if level(clip.readframes(RATE * 31)) < 0.0008:
+                raise ValueError("It was very quiet. Try moving closer.")
+        take.seek(0)
+        return transcribe(take.fileno(), stop)
 
 
 def read_pcm(f, seconds):

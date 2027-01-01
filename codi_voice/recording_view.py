@@ -9,7 +9,7 @@ import wave
 
 from gi.repository import Gio, GLib, Gtk, Pango
 
-from . import archive, audio, engine, paths
+from . import archive, audio, engine, paths, policy
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row, style_button
 
 
@@ -185,7 +185,7 @@ def recordings(owner):
     help_text = add(
         body,
         label(
-            "All five modes save audio here, even if you stop or never send a message. "
+            "Enabled recording modes save audio here, even if you stop or never send a message. "
             "Choose retention for new audio in Settings. Transcription appends text to Meeting.",
             "meta",
             wrap=True,
@@ -210,6 +210,8 @@ def recordings(owner):
     player.problem = problem
 
     def open_location(directory):
+        if not policy.allowed("files"):
+            return
         try:
             if directory.is_symlink() or not directory.is_dir():
                 raise ValueError()
@@ -314,9 +316,11 @@ def recordings(owner):
     more.set_no_show_all(True)
     folder = add(foot, button("Open folder", show_folder, "folder-open-symbolic"))
     delete = add(foot, button("Trash", remove, "user-trash-symbolic"))
-    add(foot, button("All files", lambda: open_location(root)))
+    all_files = add(foot, button("All files", lambda: open_location(root)))
     listing.connect("row-selected", changed)
     dlg.show_all()
+    all_files.set_visible(policy.allowed("files"))
+    folder.set_visible(policy.allowed("files"))
     load_more()
     try:
         if dlg.run() != Gtk.ResponseType.OK:

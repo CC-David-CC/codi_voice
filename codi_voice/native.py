@@ -15,7 +15,7 @@ import threading
 from contextlib import suppress
 from pathlib import Path
 
-from . import bridge, chats, paths
+from . import bridge, chats, paths, policy
 
 MAX_MESSAGE = 64 * 1024 * 1024
 
@@ -119,6 +119,9 @@ class Binding:
 
 class TerminalLink:
     def __init__(self, connection, scope, shown, stop, notify):
+        policy.require("terminal")
+        policy.require("agent_tasks")
+        policy.require_provider(connection.product)
         self.connection = connection
         self.product = connection.product
         self.scope = scope
@@ -156,6 +159,7 @@ class TerminalLink:
                 target=self.server.serve_forever, name="terminal-bridge", daemon=True
             )
             self.thread.start()
+            policy.audit("terminal", self.product)
         except BaseException:
             self._dir.cleanup()
             raise

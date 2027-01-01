@@ -139,3 +139,6 @@ notebook > header tabs > tab:checked label {font-weight:700; color:#164935;}
 #quotations {background:#fffefa; color:#143b34; }
 #quotations:selected {background:#d8eadc; color:#163f34;}
 .compact notebook > header tabs > tab {min-height:29px; padding:6px 10px;}
+
+#shared-words {font-size: 30px; font-weight: 600; color: #205443;}
+.compact #shared-words {font-size: 24px;}

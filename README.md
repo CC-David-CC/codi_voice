@@ -1,16 +1,18 @@
 # Codi Voice
 
-[Roadmap and app boundaries](docs/ROADMAP.md) · [Validation and benchmarks](docs/validation.md)
+[Roadmap and app boundaries](docs/ROADMAP.md) · [Validation and benchmarks](docs/validation.md) · [Shared and managed deployment](docs/deployment.md)
 
 Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on this computer or a named SSH host.
 
-**By default, every microphone take stays on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
+**In the five personal modes, every microphone take stays on this device by default until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
 
 ![A saved meeting with a decision and an action item linked to their original audio](docs/codi-voice.png)
 
 ## Try it
 
 Open **Office → Codi Voice**. Opening the app leaves the microphone off.
+
+For taking turns with friends, use the **Shared speaking session** desktop action or `~/.local/bin/codi-voice --shared`. This separate window has story starters, short local dictation and read-aloud. It clears words after a minute, on focus loss or on request. No take goes to the personal archive. For a child using a device independently, use a separate restricted OS login. See the [deployment guide](docs/deployment.md) for administrator controls and limitations.
 
 | Tab | What to do |
 | --- | --- |
@@ -99,6 +101,7 @@ Bind one of these commands in your desktop's keyboard settings. No global shortc
 | Command | Result |
 | --- | --- |
 | `~/.local/bin/codi-voice --dictate` | Start or finish dictation |
+| `~/.local/bin/codi-voice --shared` | Open a separate local speaking session without the archive |
 | `~/.local/bin/codi-voice --talk` | Open Talk |
 | `~/.local/bin/codi-voice --screen` | Open Screen with no automatic capture |
 | `~/.local/bin/codi-voice --notes` | Open Meeting with no automatic recording |

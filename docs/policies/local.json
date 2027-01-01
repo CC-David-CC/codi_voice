@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "profile": "managed",
+  "allow": ["microphone"],
+  "recording_days": 7,
+  "audit": true
+}

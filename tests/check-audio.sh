@@ -24,6 +24,7 @@ cat >"$tmp/config.pa" <<EOF
 load-module module-native-protocol-unix socket=$tmp/native
 load-module module-null-sink sink_name=qa_input rate=16000 channels=1
 load-module module-null-sink sink_name=qa_output rate=16000 channels=1
+load-module module-remap-source source_name=qa_speech master=qa_input.monitor channels=1
 set-default-sink qa_output
 set-default-source qa_input.monitor
 EOF

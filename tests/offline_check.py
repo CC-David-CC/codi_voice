@@ -9,7 +9,41 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from codi_voice import audio, bridge, engine, evidence, markers, paths, projects, speakers
+from codi_voice import audio, bridge, engine, evidence, markers, paths, policy, projects, speakers
+
+
+def shared_turn(source):
+    # A virtual mic backed by this private null sink. No physical microphone.
+    prev = policy.current
+    before = set(paths.RECORDINGS.iterdir())
+    finish = threading.Event()
+    ready = threading.Event()
+    levels = []
+    try:
+        policy.current = prev.temporary()
+        sp.run(["pactl", "set-default-source", "qa_speech"], check=True)
+        assert sp.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_speech"
+        with ThreadPoolExecutor(1) as pool:
+            task = pool.submit(
+                audio.short_take,
+                finish,
+                threading.Event(),
+                lambda t, v: levels.append(v[audio.MIC]),
+                ready.set,
+            )
+            try:
+                time.sleep(2)
+                sp.run(["paplay", "-d", "qa_input", source], timeout=15, check=True)
+                time.sleep(0.4)
+            finally:
+                finish.set()
+            answer = task.result(timeout=25)
+        assert ready.is_set() and max(levels) > 0.03 and "friday" in answer.lower(), answer
+        assert set(paths.RECORDINGS.iterdir()) == before
+        print("Shared memory-only microphone and transcription passed without an archive entry.")
+    finally:
+        policy.current = prev
+        sp.run(["pactl", "set-default-source", "qa_input.monitor"], check=True)
 
 
 def main():
@@ -27,6 +61,7 @@ def main():
             g = Path(tmp) / "output.wav"
             speaker.synthesize("The project is called Aurora. Morgan will review the design on Friday.", f)
             speaker.synthesize("The team agreed to use blue for the new logo. The meeting is over.", g)
+            shared_turn(f)
             for meeting in (False, True):
                 folder = Path(tmp) / ("Meeting" if meeting else "Talk")
                 folder.mkdir(mode=0o700)

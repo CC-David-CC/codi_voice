@@ -6,7 +6,7 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import bridge, chats, desktop, server_view, servers
+from . import bridge, chats, desktop, policy, server_view, servers
 from .terminal_view import TerminalBook, background
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row, style_button
 
@@ -29,7 +29,7 @@ class ChatView(Gtk.Box):
     def __init__(self, owner):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12 if owner.compact else 18)
         self.owner = owner
-        self.product = "QCodex"
+        self.product = next(iter(policy.current.providers), "")
         self.machines = servers.Machines()
         self.machine = self.machines.current
         self.connections = {}
@@ -63,7 +63,7 @@ class ChatView(Gtk.Box):
         servers.set_name("servers")
         servers.set_homogeneous(True)
         self.choices = {}
-        for product in bridge.PROVIDERS:
+        for product in policy.current.providers:
             control = button(product, lambda p=product: self.switch(p), toggle=True)
             self.choices[product] = add(servers, control, True)
         search = add(self.side, row(6))
@@ -234,7 +234,7 @@ class ChatView(Gtk.Box):
         self.cancel_watch()
 
     def switch(self, product):
-        if self._switching or self.owner.busy:
+        if self._switching or self.owner.busy or product not in policy.current.providers:
             return
         if product == self.product:
             self._select_switches()
@@ -494,15 +494,17 @@ class ChatView(Gtk.Box):
             return
         self.conversation.set_sensitive(True)
         owner.badge.set_text(self.product + " chats")
-        owner.chat_new.set_sensitive(ready)
+        owner.chat_new.set_visible(policy.allowed("agent_tasks"))
+        owner.chat_new.set_sensitive(ready and policy.allowed("agent_tasks"))
         self.side.set_sensitive(ready)
         self.draft.set_editable(ready)
         blocked = self.archived or (
             self.view
             and (self.view.chat.child or (not self.terminals.enabled and self.view.chat.direct is False))
         )
+        blocked = blocked or not policy.allowed("agent_tasks")
         self.compose.set_visible(not blocked and not self.terminals.enabled)
-        self.mic.set_visible(not blocked)
+        self.mic.set_visible(not blocked and policy.allowed("microphone"))
         self.primary.set_visible(not blocked and not self.terminals.enabled)
         self.mic.set_sensitive(ready or owner.recording)
         self.time.set_visible(owner.recording)
@@ -530,6 +532,10 @@ class ChatView(Gtk.Box):
             and not (self.waiting and not self.view.active)
         )
         self.terminals.sync()
+        if not policy.allowed("agent_tasks"):
+            self.notice.set_text("Reading history only. New messages and terminal controls are disabled.")
+            self.notice.get_accessible().set_description(self.notice.get_text())
+            self.hint.set_text("Choose a saved conversation to read.")
 
     def meter(self, t, value):
         self.time.set_text(t)
@@ -566,6 +572,8 @@ class ChatView(Gtk.Box):
             )
 
     def review(self):
+        if not policy.allowed("agent_tasks"):
+            return
         if self.machines.error or self.owner.busy or self.reviewing or not self.primary.get_sensitive():
             return
         if self.terminals.enabled:

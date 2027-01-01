@@ -332,6 +332,10 @@ def main():
     w.clear()
     assert not read(w.draft)
     chat_ui.check(w, args.output, pump, save_window)
+    from tests import shared_ui
+
+    shared_ui.check(w, args.output, pump, save_window, activate)
+    shared_ui.managed(w, args.output, pump, save_window, activate)
     w.close()
     test.destroy()
     print("Desktop smoke passed")

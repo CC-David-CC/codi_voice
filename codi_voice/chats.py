@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import bridge, paths
+from . import bridge, paths, policy
 from .engine import check
 from .workspace import Scope
 
@@ -382,6 +382,8 @@ def _revalidate(session, shown):
 
 def submit(session, shown: History | None, text: str, *, scope=None):
     """Submit once after review. Do not transfer history or interrupt an existing task."""
+    policy.require("agent_tasks")
+    policy.require_provider(session.product)
     text = text.strip()
     if not text:
         raise ValueError("Type or dictate a message first.")
@@ -428,6 +430,7 @@ def submit(session, shown: History | None, text: str, *, scope=None):
     params = {"threadId": target.id, "clientUserMessageId": tag, "input": bridge.turn_input(text, None)}
     if steering:
         params["expectedTurnId"] = shown.last_id
+    policy.audit("prompt", product)
     try:
         if steering:
             result = session.call("turn/steer", params, 30)

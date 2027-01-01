@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import select
 import shlex
@@ -16,18 +15,16 @@ import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from . import paths, remote_session
+from . import paths, policy, remote_session
 from .engine import check, terminate
 from .workspace import Scope, directory
 
 
 def ssh(alias, *arguments, forward=None):
-    if (
-        not isinstance(alias, str)
-        or len(alias) > 160
-        or not re.fullmatch(r"(?:[A-Za-z0-9_][\w.-]*@)?[A-Za-z0-9_][\w.-]*", alias, re.ASCII)
-    ):
+    if not policy.valid_host(alias):
         raise ValueError("Enter an SSH host name, configured alias or user@host.")
+    if not policy.current.permits_host(alias):
+        raise PermissionError("This SSH host is not enabled in Codi Voice.")
     options = [
         "/usr/bin/ssh",
         "-T",
@@ -125,7 +122,11 @@ class Machines:
         self.known = {"local": local}
         self.active = "local"
         self.error = False
-        self.path = paths.SETTINGS.parent / "servers.json"
+        self.path = paths.SETTINGS.parent / (
+            "servers-managed.json" if policy.current.managed else "servers.json"
+        )
+        if not policy.current.providers:
+            return
         if not self.path.exists():
             return
         try:
@@ -185,6 +186,9 @@ class Connection:
     def __init__(self, machine, product):
         if product not in ("QCodex", "Codex"):
             raise ValueError("Select QCodex or Codex.")
+        policy.require_provider(product)
+        if machine.alias and not policy.current.permits_host(machine.alias):
+            raise PermissionError("SSH to this computer is disabled.")
         self.machine = machine
         self.product = product
         self._lock = threading.Lock()
@@ -192,6 +196,7 @@ class Connection:
         self.closed = False
 
     def ensure(self, stop):
+        policy.require_provider(self.product)
         with self._lock:
             check(stop)
             if self.closed:

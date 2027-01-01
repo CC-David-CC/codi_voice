@@ -12,12 +12,13 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import archive, audio, paths, speakers
+from . import archive, audio, paths, policy, speakers
 from .engine import check
 
 
 def import_audio(source, days, stop):
     """Own a copy for durable links. Never rewrite a selected original."""
+    policy.require("files")
     source = Path(source)
     if not source.is_file():
         raise ValueError("Choose a WAV file.")

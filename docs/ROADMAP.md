@@ -4,6 +4,12 @@ Codi Voice helps people dictate, talk with an assistant, review meetings and ope
 
 The [README](../README.md) describes the current release. A checked box below means the feature is implemented and has a repeatable check. The [validation notes](validation.md) describe the tests and their limits.
 
+## Deployment and access
+
+- [x] Offer an isolated app window for short shared speech practice without archived takes or agent tools.
+- [x] Supply administrator profiles, provider and host controls, fixed recording retention and categorical local events with offline tests.
+- [ ] Qualify an administrator-managed installation and updates with artifact provenance, dependency inventory, independent security and accessibility review and OS-level enforcement. See [deployment limits](deployment.md).
+
 ## P0 · Trustworthy recording
 
 A meeting is useful even if the transcription fails. Keep both sources playable and show a problem while the user can still fix it.

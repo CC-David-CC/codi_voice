@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import shutil
 import sys
 import threading
+from pathlib import Path
 
-from . import __version__, paths
+from . import __version__, paths, policy
 
 
 def doctor(probe=False):
@@ -43,11 +45,17 @@ def doctor(probe=False):
     if probe:
         from . import bridge
 
-        for name in bridge.PROVIDERS:
+        if not policy.current.providers:
+            print("The current profile does not allow app-server connections.")
+            return 2
+        for name in policy.current.providers:
             try:
                 with bridge.connect(name, threading.Event()) as conn:
-                    model = conn.start(True)
-                    print(f"{name} ready for an isolated request with {model}")
+                    if policy.allowed("agent_tasks"):
+                        model = conn.start(policy.allowed("share_image"))
+                        print(f"{name} ready for an isolated request with {model}")
+                    else:
+                        print(f"{name} connected for reading history.")
             except Exception as e:  # noqa: BLE001 - report both unavailable providers
                 print(name, "unavailable", str(e)[:150])
                 success = False
@@ -61,14 +69,20 @@ def gui():
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, GLib, Gtk
 
-    from . import desktop, ui_parts
-    from .recording_view import recordings
-    from .window import VoiceWindow
+    from . import ui_parts
+
+    shared = policy.current.shared
+    if shared:
+        from .shared import Shared
+    else:
+        from . import desktop
+        from .recording_view import recordings
+        from .window import VoiceWindow
 
     class Codi(Gtk.Application):
         def __init__(self):
             super().__init__(
-                application_id="io.github.ccdavidcc.CodiVoice",
+                application_id="io.github.ccdavidcc.CodiVoice" + (".Shared" if shared else ""),
                 flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
             )
             self.window = None
@@ -79,6 +93,15 @@ def gui():
 
         def do_command_line(self, invocation):
             args = invocation.get_arguments()[1:]
+            if shared:
+                if "--stop" in args:
+                    if self.window:
+                        self.window.clear()
+                    return 0
+                if not self.window:
+                    self.window = Shared(self)
+                self.window.present()
+                return 0
             if "--stop" in args:
                 if self.window:
                     self.window.abort()
@@ -89,10 +112,18 @@ def gui():
                 elif not self.window.pending_capture:
                     self.window.present()
                 return 0
-            try:
-                previous = desktop.active()
-            except RuntimeError, OSError:
-                previous = None
+            if (
+                ("--screen" in args and not policy.allowed("screen"))
+                or ("--chats" in args and not policy.current.providers)
+                or ("--dictate" in args and not policy.allowed("microphone"))
+            ):
+                return 2
+            previous = None
+            if policy.allowed("paste"):
+                try:
+                    previous = desktop.active()
+                except RuntimeError, OSError:
+                    pass
             if not self.window:
                 self.window = VoiceWindow(self, previous)
             elif previous:
@@ -116,16 +147,28 @@ def gui():
                 GLib.idle_add(recordings, w)
             return 0
 
-    GLib.set_application_name("Codi Voice")
+    GLib.set_application_name("Codi Voice • Shared" if shared else "Codi Voice")
     GLib.set_prgname("codi-voice")
-    Gdk.set_program_class("CodiVoice")
-    return Codi().run(["codi-voice", *sys.argv[1:]])
+    Gdk.set_program_class("CodiVoiceShared" if shared else "CodiVoice")
+    policy.audit("app_open")
+    try:
+        return Codi().run(["codi-voice", *sys.argv[1:]])
+    finally:
+        policy.audit("app_close")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="codi-voice")
     parser.add_argument("--version", action="version", version=__version__)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--shared", action="store_true", help="open a temporary local speaking session")
+    group.add_argument("--policy", action="store_true", help="print the effective deployment controls")
+    group.add_argument(
+        "--check-policy",
+        type=Path,
+        metavar="FILE",
+        help="validate a candidate policy without installing it",
+    )
     group.add_argument("--dictate", action="store_true", help="start or finish a dictation")
     group.add_argument("--screen", action="store_true", help="open Screen without taking a picture")
     group.add_argument("--notes", action="store_true", help="open Meeting without recording")
@@ -143,7 +186,46 @@ def main():
     )
     opts = parser.parse_args()
     os.umask(0o077)
-    paths.prepare()
+    try:
+        if opts.check_policy:
+            with opts.check_policy.open("rb") as cfg:
+                result = policy.parse(cfg.read(policy.MAX_POLICY + 1))
+            print(json.dumps(result.summary(), indent=2))
+            return 0
+        policy.initialize(opts.shared)
+    except policy.Invalid as exc:
+        print(f"Codi Voice policy error. {exc}", file=sys.stderr)
+        return 2
+    except OSError:
+        print(
+            "Codi Voice could not load a trusted policy. Check the file and permissions.", file=sys.stderr
+        )
+        return 2
+    if opts.policy:
+        print(json.dumps(policy.current.summary(), indent=2))
+        return 0
+    if policy.current.shared and any(
+        (
+            opts.chats,
+            opts.screen,
+            opts.notes,
+            opts.dictate,
+            opts.recordings,
+            opts.talk,
+            opts.probe_assistants,
+        )
+    ):
+        print("Only Shared is available in this profile.", file=sys.stderr)
+        return 2
+    if (
+        (opts.screen and not policy.allowed("screen"))
+        or ((opts.chats or opts.probe_assistants) and not policy.current.providers)
+        or (opts.dictate and not policy.allowed("microphone"))
+    ):
+        print("This action is unavailable in the current profile.", file=sys.stderr)
+        return 2
+    if not policy.current.shared:
+        paths.prepare()
     if opts.doctor or opts.probe_assistants:
         return doctor(opts.probe_assistants)
     return gui()
