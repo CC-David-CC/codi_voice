@@ -7,7 +7,7 @@ import subprocess
 
 from gi.repository import Gdk, GdkX11, GLib, Gtk
 
-from . import desktop, policy
+from . import desktop, policy, presence
 
 CHORD = "Ctrl+Shift+F8"
 
@@ -189,8 +189,16 @@ class PushToTalk:
 
     def press(self):
         w = self.owner
-        if w.closing or w.busy or self.armed or modal() or not policy.allowed("global_shortcut"):
+        if (
+            w.closing
+            or w.busy
+            or self.armed
+            or presence.away()
+            or modal()
+            or not policy.allowed("global_shortcut")
+        ):
             return
+        guard = presence.Guard()
         if not self.foreground():
             try:
                 previous = desktop.active(w.get_window().get_xid())
@@ -205,7 +213,7 @@ class PushToTalk:
         deadline = GLib.get_monotonic_time() + 850000
 
         def visible():
-            if w.closing or not self.armed or w.busy or modal():
+            if w.closing or not self.armed or w.busy or modal() or guard.expired():
                 self.waiting = 0
                 self.armed = False
                 return False

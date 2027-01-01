@@ -24,6 +24,8 @@ The receiving library sets a new audio deadline using its own settings and any f
 
 Allow the full file size for verification and roughly another copy for restore, plus at least 128 MiB headroom per volume. The actual database size depends on history and paths. Check drive limits and local free space. Restoring a large backup can take longer than saving it.
 
+Use Codi 0.20 or later on the receiving computer to read separate track bookmarks, sleep warnings and multiple sentence quotations. Earlier whole-turn citations and single-position bookmarks remain readable. Older readers may reject newer records.
+
 Version 1 supports up to 16 GiB of unencrypted content, 256 saved takes, 4,096 revisions, 32 MiB per serialized revision, 1 GiB of revision history and 50,000 links and note references each per revision. A single text field is capped at 8,388,608 characters. Each track must meet the app's PCM WAV and four-hour limits. Incomplete recordings, unavailable originals and unreadable history can prevent a complete backup. Use **Save** for the current text and preserve any remaining audio separately.
 
 Codi reserves new recordings in the working library before writing audio. The copied project and all its revisions become visible together in one database transaction. A failed restore rolls back. After an abrupt shutdown, the next startup checks the local restore journal and recording identities before removing incomplete copies. If it finds unexpected files or changed identities it leaves them for inspection. Check **Recordings** and the data drive when warned.

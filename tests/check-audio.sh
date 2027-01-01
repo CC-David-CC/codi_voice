@@ -49,7 +49,10 @@ done
 if [[ ! -S "$tmp/native" ]]; then tail -10 "$tmp/server.log"; exit 1; fi
 test "$(pactl get-default-source)" = qa_input.monitor
 test "$(pactl get-default-sink)" = qa_output
-if [[ ${1:-} == --work ]]; then
+if [[ ${1:-} == --presence ]]; then
+    export CODI_TEST_PRESENCE=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
+    bash tests/check-gui.sh "$2"
+elif [[ ${1:-} == --work ]]; then
     export CODI_TEST_WORK=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"
 elif [[ ${1:-} == --dictation ]]; then

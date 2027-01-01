@@ -22,6 +22,7 @@ A meeting is useful even if the transcription fails. Keep both sources playable 
 - [x] Record in-person meetings on the room microphone. For online and hybrid meetings, optionally capture computer output in a separate WAV.
 - [x] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
 - [x] Add pause, resume, persistent bookmarks and remaining time based on storage.
+- [x] Store separate bookmark positions on asynchronous devices. Test lock and sleep signals, stop private turns and keep approved meetings running during a screen lock.
 - [x] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
 - [x] Verify WAV structure, retain a playable companion track, rescue unfinished PCM, retry a failed save and restore readable revisions without overwriting damaged history.
 - [x] Keep existing files when defaults change. Show audio limits, held recordings, pending jobs and separate text storage. Offer reviewed deadline changes, Trash and progress removal. Explain where data remains unencrypted.

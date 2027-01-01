@@ -81,6 +81,26 @@ class RecordingHealth(unittest.TestCase):
         self.assertEqual(self.state.bookmark(), 1.0)
         self.assertEqual(json.loads((self.folder / "bookmarks.json").read_text()), [1.0])
 
+    def test_bookmarks_keep_device_time_and_skip_disconnected_sources(self):
+        self.state.prepare(self.folder, [audio.MIC, audio.PLAYBACK])
+        self.state.update(
+            1, {audio.MIC, audio.PLAYBACK}, [16000, 32000], 100, RESERVE + 64000 * 40, audio.RATE
+        )
+        self.assertIn("differ", self.state.warning)
+        self.assertEqual(self.state.bookmark(), 2)
+        self.state.update(3, {audio.MIC}, [48000, 32000], 100, RESERVE + 64000 * 40, audio.RATE)
+        self.assertEqual(self.state.bookmark(), 3)
+        self.assertEqual(archive.cues(self.folder, audio.MIC), [(1, 1.0), (2, 3.0)])
+        self.assertEqual(archive.cues(self.folder, audio.PLAYBACK), [(1, 2.0)])
+        self.assertEqual(archive.bookmarks(self.folder), [2.0, 3.0])
+        self.assertIn("Computer stopped", self.state.warning)
+
+    def test_legacy_and_invalid_bookmarks_do_not_retarget_valid_ones(self):
+        data = [1.25, {"Microphone": -1}, {"Computer": True}, {}, 5, {"Microphone": 3.5}, {"Desktop": 9}]
+        (self.folder / "bookmarks.json").write_text(json.dumps(data))
+        self.assertEqual(archive.cues(self.folder, audio.MIC), [(1, 1.25), (5, 5), (6, 3.5)])
+        self.assertEqual(archive.cues(self.folder, audio.PLAYBACK), [(1, 1.25), (5, 5)])
+
     def test_stall_on_one_track_does_not_stop_the_other(self):
         fake = MagicMock()
         fake.__enter__.return_value = fake

@@ -34,6 +34,7 @@ xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run
         sleep 0.08
     done
     kill -0 "$wm"
+    if [[ ${CODI_TEST_PRESENCE:-} == 1 ]]; then export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; fi
     "$CODI_PYTHON" -um tests.desktop_check --output "$GUI_TEST"
 '
 printf 'Screens written in %s\n' "$GUI_TEST"

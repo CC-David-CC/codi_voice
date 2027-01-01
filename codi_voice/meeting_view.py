@@ -275,7 +275,7 @@ def library(w):
             description = warnings[0] + " · " + description
         for source, path in tracks.items():
             entry(clips, f"{source} · {job['folder']}", description, (path, 0))
-            for n, at in enumerate(archive.bookmarks(path.parent), 1):
+            for n, at in archive.cues(path.parent, source):
                 entry(clips, f"Bookmark {n} · {audio.stamp(at)}", source, (path, at))
     clips.connect("row-activated", lambda _, r: accept("play", *r.key) if r.key else None)
     revisions = page("History")

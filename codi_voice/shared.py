@@ -7,7 +7,7 @@ import threading
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
-from . import audio, engine, policy, reading
+from . import audio, engine, policy, presence, reading
 from .ui_parts import ICON, MicrophoneKey, add, button, column, label, pad, row, style_button
 
 IDEAS = (
@@ -87,6 +87,7 @@ class Shared(Gtk.ApplicationWindow):
         self.connect("notify::is-active", self.focus)
         self.connect("key-press-event", self.key)
         self.connect("destroy", self.closed)
+        self.presence = presence.Watch(self, lambda sleep: self.clear())
         self.show_all()
         self.update()
         self.status(
@@ -319,6 +320,9 @@ class Shared(Gtk.ApplicationWindow):
             )
 
     def start(self, kind, message, text=""):
+        guard = presence.Guard()
+        if guard.expired():
+            return
         self.cancel_timer()
         self.operation = kind
         self.token = token = threading.Event()
@@ -344,7 +348,7 @@ class Shared(Gtk.ApplicationWindow):
             self.operation = ""
             self.token = None
             self.finish = threading.Event()
-            if token.is_set() or not self.is_active():
+            if token.is_set() or guard.expired() or not self.is_active():
                 self.clear()
                 return False
             if kind == "record" and not error:

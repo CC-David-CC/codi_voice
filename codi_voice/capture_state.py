@@ -46,7 +46,9 @@ class Health:
 class Controls:
     def __init__(self):
         self.paused = threading.Event()
+        self.guard = None
         self.position = 0.0
+        self.positions = {}
         self.remaining = 0
         self.health = {}
         self.warning = ""
@@ -57,22 +59,45 @@ class Controls:
         self.folder = folder
         self.health = {name: Health() for name in devices}
 
-    def update(self, now, live, frames, allowance, free, rate):
+    def update(self, now, live, frames, allowance, free, rate, *, active_seconds=0):
         self.position = max(frames) / rate
+        # Publish a complete snapshot. A bookmark must never mix meter ticks.
+        self.positions = {
+            name: count / rate
+            for name, count in zip(self.health, frames, strict=True)
+            if name in live and count
+        }
         self.remaining = max(
-            0, min(int(allowance - self.position), (free - RESERVE) // (2 * rate * len(live)))
+            0,
+            min(
+                int(allowance - max(active_seconds, self.position)),
+                (free - RESERVE) // (2 * rate * len(live)),
+            ),
         )
         warnings = []
         for name, health in self.health.items():
             problem = health.describe(now) if name in live else "stopped"
             if problem:
                 warnings.append(f"{name} {problem}")
+        values = self.positions.values()
+        if len(values) > 1 and max(values) - min(values) >= 0.5:
+            warnings.append(f"Track times differ by {max(values) - min(values):.1f}s")
         self.warning = " · ".join(warnings)
 
     def bookmark(self):
         if not self.folder:
             return None
-        items = self.bookmarks + [round(self.position, 3)]
-        paths.write_private(self.folder / "bookmarks.json", json.dumps(items))
+        positions = {key: round(at, 3) for key, at in self.positions.items()}
+        if len(self.health) > 1 and (len(positions) < len(self.health) or len(set(positions.values())) > 1):
+            if not positions:
+                return None
+            mark = positions
+        else:
+            mark = next(iter(positions.values()), round(self.position, 3))
+        items = self.bookmarks + [mark]
+        encoded = json.dumps(items, separators=(",", ":"))
+        if len(encoded) > 1024**2 or len(items) > 50000:
+            raise OSError("Too many bookmarks.")
+        paths.write_private(self.folder / "bookmarks.json", encoded)
         self.bookmarks = items
-        return self.position
+        return max(positions.values(), default=self.position)

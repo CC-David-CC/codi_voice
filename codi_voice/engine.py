@@ -16,7 +16,7 @@ import wave
 from contextlib import closing
 from pathlib import Path
 
-from . import paths, policy, voices
+from . import paths, policy, presence, voices
 
 
 class Cancelled(Exception):
@@ -485,6 +485,7 @@ class Speaker:
     def speak(self, text, stop, *, on_audio=None, device=None):
         from . import audio
 
+        stop = presence.Playback(stop)
         check(stop)
         if device is None:
             device = audio.output_name(self.device, stop)

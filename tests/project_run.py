@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import secrets
 import threading
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from codi_voice import archive, audio, engine, paths, projects, speakers
+from codi_voice import archive, audio, engine, evidence, paths, project_backup, projects, speakers
 
 
 class Trial:
@@ -32,7 +34,10 @@ class Trial:
     def verify(self, tracks):
         assert archive.metadata(self.folder)["status"] == "complete"
         saved = json.loads((self.folder / "bookmarks.json").read_text())
-        assert saved and saved == sorted(self.controls.bookmarks)
+        assert saved and saved == self.controls.bookmarks
+        for name in tracks:
+            marks = archive.bookmarks(self.folder, name)
+            assert marks and marks == sorted(marks) and len(marks) == len(saved)
         self.store.state(self.job, "running")
         first = self.store.jobs()[0]
         assert projects.tracks_for(first) == tracks
@@ -112,3 +117,41 @@ class Trial:
             flush=True,
         )
         return text
+
+    def round_trip(self, tracks):
+        from tests.backup_large import digest
+
+        store = projects.Store(self.root)
+        doc = store.read(self.key)
+        rows = list(evidence.passages(doc["text"], doc["links"]))
+        choices = {evidence.key(row): "Key points" for row in rows[:: max(1, len(rows) // 24)] if row["id"]}
+        doc["notes"], doc["evidence"] = evidence.reviewed(rows, choices)
+        assert doc["evidence"]
+        store.save(self.key, doc, "Reviewed synthetic passages")
+        target = self.root.parent / "project.codi"
+        password = secrets.token_urlsafe(32)
+        stop = threading.Event()
+        project_backup.create(store, self.key, target, password, stop)
+        expected = {
+            name: (digest(path), archive.bookmarks(path.parent, name)) for name, path in tracks.items()
+        }
+        with patch.object(paths, "RECORDINGS", paths.private(self.root.parent / "receiver")):
+            library = projects.Store(self.root.parent / "receiver-db")
+            with closing(project_backup.verify(target, password, stop)) as verified:
+                key = project_backup.restore(library, verified, 1, stop)
+            copy = projects.Store(library.root).read(key)
+            assert all(copy[k] == doc[k] for k in ("text", "notes", "memo", "evidence"))
+            assert evidence.verified(copy)
+            files = projects.tracks_for(library.jobs(key)[0])
+            assert {
+                name: (digest(path), archive.bookmarks(path.parent, name)) for name, path in files.items()
+            } == expected
+            for old, new in zip(doc["links"], copy["links"], strict=True):
+                assert old["id"] == new["id"] and old["time"] == new["time"]
+                assert projects.resolve_link(new) == files[old["source"]]
+            print(
+                "Reopened encrypted copy with",
+                len(copy["evidence"]),
+                "exact excerpts, all tracks, bookmarks and links verified.",
+                flush=True,
+            )

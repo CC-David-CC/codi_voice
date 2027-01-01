@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, diarize, meeting_asr, paths, policy, speakers, wave_io
+from . import archive, diarize, meeting_asr, paths, policy, presence, speakers, wave_io
 from .capture_state import RESERVE, Controls
-from .engine import check, terminate, transcribe
+from .engine import Cancelled, check, terminate, transcribe
 from .speakers import stamp
 from .speech_gate import Turn
 from .speech_gate import VoiceGate as VoiceGate
@@ -106,15 +106,24 @@ def recording_report(directory):
         valid[label] = file
         if issue in ("stalled", "disconnected"):
             warnings.append(f"{label} {issue} at {stamp(seconds)}")
+    if len(lengths) > 1 and not lost:
+        difference = max(lengths.values()) - min(lengths.values())
+        if difference >= 0.5:
+            warnings.append(f"Track lengths differ by {difference:.1f}s. Check timing on each track")
     if state.get("end") == "storage":
         warnings.append("Low storage stopped capture")
     elif state.get("end") == "limit":
         warnings.append("Time limit reached")
+    elif state.get("end") == "sleep":
+        warnings.append("Computer sleep or shutdown ended capture")
+    elif state.get("end") == "session":
+        warnings.append("Session interrupted the recording")
     return Recording(valid, lengths, size, " · ".join(warnings), state)
 
 
 def play(path, start, stop, progress, *, seconds=None, device=""):
     """Seek in a WAV, streaming bounded PCM blocks to the selected local output."""
+    stop = presence.Playback(stop)
     check(stop)
     try:
         with wave_io.decoded(path) as src, selectors.DefaultSelector() as selector:
@@ -129,6 +138,7 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
                 raise ValueError("Select a time before the end of the recording.")
             src.setpos(first)
             cmd = [paths.PCM, "play", output_name(device, stop), str(rate), str(channels), "Recording"]
+            check(stop)
             out = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL, bufsize=0)
             try:
                 fd = out.stdin.fileno()
@@ -146,6 +156,7 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
                         raise RuntimeError("The audio output stopped.")
                     if not selector.select(0.08):
                         continue
+                    check(stop)
                     if not pending:
                         pending = src.readframes(min(left, 4096))
                         if not pending or len(pending) % (channels * 2):
@@ -298,6 +309,9 @@ def capture(
     limit = 30 if temporary else MEETING_LIMIT if meeting else 180
     flush_at = 2.0
     controls = controls or Controls()
+    guard = controls.guard or presence.Guard(meeting=meeting)
+    if presence.away() or guard.expired():
+        raise RuntimeError("Unlock the desktop and start recording again.")
     controls.prepare(None if temporary else Path(folder), devices)
     free = RESERVE + 2 * RATE * limit if temporary else shutil.disk_usage(folder).free
     if free < RESERVE:
@@ -308,6 +322,8 @@ def capture(
         multiplexer = stack.enter_context(selectors.DefaultSelector())
         for label, device in devices.items():
             check(stop)
+            if guard.expired():
+                raise Cancelled()
             if label not in (MIC, PLAYBACK):
                 raise ValueError("Unknown audio track.")
             if temporary:
@@ -360,7 +376,16 @@ def capture(
         paused_at = None
         paused_time = 0.0
         tails = dict.fromkeys(devices, b"")
-        while not finish.is_set():
+        while True:
+            if guard.expired():
+                journal["end"] = "sleep" if meeting else "session"
+                if not meeting:
+                    raise Cancelled()
+                if notify:
+                    notify("Computer sleep or shutdown ended recording. Start another take to continue.")
+                break
+            if finish.is_set():
+                break
             check(stop)
             elapsed = time.monotonic() - start
             paused = meeting and controls.paused.is_set()
@@ -372,7 +397,8 @@ def capture(
                 paused_at = None
                 for health in controls.health.values():
                     health.last_sound = elapsed
-            if (elapsed if paused_at is None else paused_at) - paused_time >= limit:
+            active_seconds = (elapsed if paused_at is None else paused_at) - paused_time
+            if active_seconds >= limit:
                 journal["end"] = "limit"
                 if notify:
                     notify("Recording reached the time limit. Audio saved.")
@@ -392,9 +418,14 @@ def capture(
                         notify("Low disk space. Recording ended early. Audio saved.")
                     break
             for key, _ in multiplexer.select(0.08):
+                if guard.expired():
+                    break
+                check(stop)
                 label = key.data
                 proc, output, stream = channels[label]
                 block = os.read(key.fd, 8192)
+                if guard.expired():
+                    break
                 if not block:
                     lost(label)
                     continue
@@ -422,12 +453,20 @@ def capture(
                 rms = level(block)
                 controls.health[label].sample(elapsed, rms, block)
                 peaks[label] = max(peaks.get(label, 0.0), rms)
+            if guard.expired():
+                continue
             for name in tuple(alive):
                 if controls.health[name].stalled(elapsed):
                     lost(name, "stalled")
             if elapsed - last > 0.12 and all(channels[name][1].getnframes() for name in alive):
                 controls.update(
-                    elapsed, alive, [ch[1].getnframes() for ch in channels.values()], limit, free, RATE
+                    elapsed,
+                    alive,
+                    [ch[1].getnframes() for ch in channels.values()],
+                    limit,
+                    free,
+                    RATE,
+                    active_seconds=active_seconds,
                 )
                 # Silence on one device must stay visible even if the other is loud.
                 meter(stamp(controls.position), {k: min(1.0, peaks.get(k, 0.0) * 9) for k in alive})

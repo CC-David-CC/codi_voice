@@ -155,6 +155,19 @@ class Projects(unittest.TestCase):
             self.assertEqual(library.recover(), set())
             self.assertEqual(len(list(receiver.iterdir())), 4)
 
+    def test_interrupted_take_and_track_bookmarks_survive_restore(self):
+        first = projects.resolve_link(self.doc["links"][0]).parent
+        metadata = archive.metadata(first)
+        archive.write(first, dict(metadata, end="sleep"))
+        marks = [0.125, {"Microphone": 1.2, "Computer": 1.8}, {"Computer": 2.5}]
+        paths.write_private(first / "bookmarks.json", json.dumps(marks))
+        self.make()
+        key = self.restore(self.unlocked())
+        copy = projects.resolve_link(self.store.read(key)["links"][0]).parent
+        self.assertIn("sleep", audio.recording_report(copy).warning)
+        self.assertEqual(archive.bookmarks(copy, "Computer"), [0.125, 1.8, 2.5])
+        self.assertEqual(archive.bookmarks(copy, "Microphone"), [0.125, 1.2])
+
     def test_multiple_quotations_on_one_timestamp_survive_restore(self):
         doc = dict(self.doc, text=self.doc["text"] + " Who can sign? We agreed on green.")
         rows = list(evidence.passages(doc["text"], doc["links"]))

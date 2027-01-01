@@ -27,6 +27,7 @@ from . import (
     paths,
     policy,
     preferences,
+    presence,
     projects,
     reading,
     screen_view,
@@ -150,6 +151,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             if len(policy.current.providers) == 1:
                 self.external.set_label(f"Ask {policy.current.providers[0]}")
         self.choose("Dictate", initial=True)
+        self.presence = presence.Watch(self, self.session_away)
         self.show()
         self.push.configure()
         if self.settings.warning:
@@ -471,6 +473,26 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.refresh()
         self.update_enabled()
 
+    def session_away(self, sleep):
+        if self.closing:
+            return
+        self.push.cancel()
+        self.hands.set_active(False)
+        self.inserted = self.original = None
+        self.undo_available = False
+        if self.mode == "Screen":
+            self.frame = self.point = None
+            self.dialogue["Screen"].clear()
+        if self.pending_capture or (
+            self.busy and ((self.recording and self.mode != "Meeting") or self.mode in ("Talk", "Screen"))
+        ):
+            self.abort()
+        if self.mode == "Meeting" and self.recording:
+            if sleep:
+                self.info("The computer is suspending. Check Recordings before starting another take.")
+            return
+        self.refresh()
+
     def focus_changed(self, *_):
         if not self.is_active():
             self.push.blur()
@@ -760,8 +782,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.levels.set_visible(self.recording)
         self.record_controls.set_visible(saving)
         self.computer_level.set_visible(dual)
-        for caption in self.source_labels:
+        for name, caption in zip((audio.MIC, audio.PLAYBACK), self.source_labels, strict=True):
             caption.set_visible(dual)
+            if not dual or not self.recording:
+                caption.set_text(name)
         self.cancel.set_visible(self.busy)
         self.hint.set_visible(not self.busy)
         self.help_button.set_visible(not self.busy)
@@ -953,6 +977,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.finish.set()
             (self.chat.mic if self.mode == "Chats" else self.mic).set_sensitive(False)
             return
+        if presence.away():
+            self.info("Unlock the desktop before recording.")
+            return
         if self.busy:
             return
         if self.settings.warning:
@@ -961,6 +988,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if self.mode == "Screen" and not self.frame:
             self.capture_window(self.toggle_mic)
             return
+        ready = presence.Guard()
         if self.mode == "Meeting" and not confirm(
             self,
             "Record meeting?",
@@ -975,6 +1003,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             + " Recording stops after four hours. Allow 461 MB per track for four hours.",
             "Start recording",
         ):
+            return
+        if ready.expired():
+            self.info("Confirm recording again after unlocking.")
             return
         meeting = self.mode == "Meeting"
         mode = self.mode
@@ -995,6 +1026,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         auto = self.mode == "Talk" and policy.allowed("hands_free") and self.hands.get_active()
         self.finish = threading.Event()
         self.capture_state = state = audio.Controls()
+        state.guard = presence.Guard(meeting=meeting)
         style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
         self.record_controls.set_sensitive(False)
         self.recording = True
@@ -1030,6 +1062,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.subtext.set_text(f"{note} · {audio.stamp(state.remaining)} left")
             if system:
                 self.computer_level.set_fraction(values.get(audio.PLAYBACK, 0.0))
+                for key, caption in zip((audio.MIC, audio.PLAYBACK), self.source_labels, strict=True):
+                    when = state.positions.get(key)
+                    short = "Mic" if key == audio.MIC else "PC"
+                    caption.set_text(
+                        f"{short}  {audio.stamp(when)}" if when is not None else f"{short}  Off"
+                    )
+                    caption.get_accessible().set_name(
+                        f"{key} {audio.stamp(when)}" if when is not None else f"{key} stopped"
+                    )
                 if len(values) == 1:
                     remaining = next(iter(values))
                     self.kicker.set_text(remaining.upper() + " ONLY")
@@ -1119,6 +1160,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         def done(result):
             if meeting:
                 self.meetings.captured(meeting_job, True)
+            elif state.guard.expired():
+                self.info("The session changed. Audio is in Recordings.")
+                return
             else:
                 self.received(*result)
             if warnings:
@@ -1324,14 +1368,19 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.info(warning or "Cleared this workspace. Audio is still in Recordings.")
 
     def show_other(self, wait_ms, fn):
-        if self.busy:
+        if self.busy or presence.away():
             return
+        guard = presence.Guard()
         self.set_busy(True)
         self.pending_capture = request = object()
         self.hide()
 
         def act(call=fn):
             if self.closing or self.pending_capture is not request:
+                return False
+            if guard.expired():
+                self.abort()
+                self.info("The session changed. Review the destination again.")
                 return False
             later = None
             try:
@@ -1606,8 +1655,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.show_other(520, action)
 
     def external_dialog(self):
+        guard = presence.Guard()
         if (
             self.busy
+            or guard.expired()
             or not policy.allowed("agent_tasks")
             or not policy.current.providers
             or (self.mode == "Screen" and not policy.allowed("share_image"))
@@ -1661,7 +1712,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         text, product = read(draft).strip(), menu.get_active_id()
         send_image = confirmed and attach.get_active() and self.frame
         dlg.destroy()
-        if not confirmed or not text or (self.frame and not send_image):
+        if not confirmed or not text or (self.frame and not send_image) or guard.expired():
             return
         png = send_image.png() if send_image else None
 

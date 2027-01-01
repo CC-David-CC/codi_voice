@@ -173,6 +173,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_PRESENCE"):
+        from tests import presence_ui
+
+        presence_ui.check(a, pump, activate)
+        print("Desktop smoke passed for session changes")
+        return
     if os.getenv("CODI_TEST_BACKUP"):
         from tests import backup_ui
 

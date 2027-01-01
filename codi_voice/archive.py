@@ -51,15 +51,36 @@ def metadata(folder):
     return {}
 
 
-def bookmarks(folder):
+def valid_mark(mark, sources):
+    def valid_time(at):
+        return type(at) in (int, float) and 0 <= at <= 14405
+
+    if isinstance(mark, dict):
+        return bool(mark) and all(key in sources and valid_time(at) for key, at in mark.items())
+    return valid_time(mark)
+
+
+def cues(folder, source=None):
+    """Older bookmarks use one time. Preserve numbering even if a device was lost."""
+    result = []
     try:
         if safe(folder):
             data = read_metadata(folder / "bookmarks.json", 1024 * 1024)
             if isinstance(data, list):
-                return [at for at in data if type(at) in (int, float) and 0 <= at <= 14405]
+                for index, mark in enumerate(data, 1):
+                    if not valid_mark(mark, ("Computer", "Microphone", "Recording")):
+                        continue
+                    if isinstance(mark, dict):
+                        mark = max(mark.values()) if source is None else mark.get(source)
+                    if mark is not None:
+                        result.append((index, mark))
     except OSError, ValueError, RecursionError:
         pass
-    return []
+    return result
+
+
+def bookmarks(folder, source=None):
+    return [at for _, at in cues(folder, source)]
 
 
 def write(folder, info):

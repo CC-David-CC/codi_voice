@@ -317,7 +317,7 @@ def materialize(store, token, verified, days, stop, report):
             with wave_io.checked(wav):
                 pass
         if take["marks"]:
-            paths.write_private(folder / "bookmarks.json", json.dumps(take["marks"]))
+            paths.write_private(folder / "bookmarks.json", json.dumps(take["marks"], separators=(",", ":")))
         info.update(
             status="imported",
             finished=time.time(),

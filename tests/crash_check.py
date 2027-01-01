@@ -1,6 +1,5 @@
 """Exit during an isolated two-track recording. The parent verifies recovery and privacy."""
 
-import json
 import os
 import subprocess
 import sys
@@ -62,9 +61,10 @@ def recover(root):
         assert store.read(store.active())["memo"] == "Before capture."
         assert archive.metadata(folder)["status"] == "recovered"
         assert not (folder / ".capturing").exists()
-        [mark] = json.loads((folder / "bookmarks.json").read_text())
+        [mark] = archive.bookmarks(folder)
         assert mark >= 1.1
         for name, path in tracks.items():
+            [mark] = archive.bookmarks(folder, name)
             with wave_io.decoded(path) as wav:
                 after = wav.getnframes()
                 assert after > before[name] > mark * audio.RATE

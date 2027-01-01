@@ -30,6 +30,15 @@ def main():
         action="store_true",
         help="Verify bookmarks, a worker restart, persisted evidence links and reload",
     )
+    parser.add_argument(
+        "--auto-count", action="store_true", help="Check the automatically detected number of voices."
+    )
+    parser.add_argument(
+        "--backup", action="store_true", help="Verify an encrypted round trip to a separate library."
+    )
+    parser.add_argument(
+        "--pause", type=int, default=0, metavar="SECONDS", help="Exercise one pause during capture."
+    )
     parser.add_argument("--mic-only", action="store_true", help="Use only the simulated room microphone.")
     parser.add_argument(
         "--transcribe",
@@ -48,23 +57,28 @@ def main():
         parser.error("Select an expected speaker count between 1 and 20.")
     if args.project and args.transcribe is None:
         parser.error("Choose --transcribe COUNT with --project")
+    if (args.backup or args.auto_count or args.pause) and not args.project:
+        parser.error("Choose --project for automatic counting, backups or a pause")
+    if args.pause and (args.seconds < 20 or not 2 <= args.pause <= 120):
+        parser.error("Use a 2–120 second pause and at least 20 seconds of capture.")
     assert os.environ["PULSE_SERVER"].startswith("unix:/tmp/codi-audio.")
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     assert subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() == "qa_output"
     with tempfile.TemporaryDirectory(prefix="capture-check-") as tmp, ExitStack() as stack:
         if args.auto_stop and args.seconds < audio.MEETING_LIMIT:
             stack.enter_context(patch.object(audio, "MEETING_LIMIT", args.seconds))
-        deadline = args.seconds + (8 if args.auto_stop else 0)
+        deadline = args.seconds + args.pause + (8 if args.auto_stop else 0)
         notices = []
+        sample = Path(tmp) / "sample.wav"
         if args.project:
             from tests.project_run import Trial
 
-            trial = Trial(stack, tmp, args.transcribe)
+            trial = Trial(stack, tmp, 0 if args.auto_count else args.transcribe)
             tmp = trial.folder
         if args.fixture:
             source = args.fixture
         else:
-            source = Path(tmp) / "sample.wav"
+            source = sample
             engine.Speaker().synthesize("The classroom doors will open on Monday at noon.", source)
         with wave.open(str(source)) as f:
             data = audio.read_pcm(f, 90)
@@ -123,11 +137,24 @@ def main():
 
             feeds = [pool.submit(feed, name.removesuffix(".monitor")) for name in devices.values()]
             next_report = 5
+            break_done = False
             try:
                 while not recording.done():
                     elapsed = time.monotonic() - start
                     if elapsed >= deadline:
                         break
+                    if args.pause and not break_done and elapsed >= args.seconds / 3:
+                        trial.controls.paused.set()
+                        try:
+                            done.wait(0.5)
+                            before = trial.controls.positions.copy()
+                            done.wait(args.pause - 0.5)
+                            assert before and before == trial.controls.positions
+                            print("Paused all tracks for", args.pause, "seconds at", before, flush=True)
+                        finally:
+                            trial.controls.paused.clear()
+                        break_done = True
+                        continue
                     for task in feeds:
                         if task.done():
                             task.result()
@@ -140,7 +167,7 @@ def main():
                         print("Elapsed", round(elapsed, 1), "playable seconds", saved, flush=True)
                         if args.project:
                             trial.mark()
-                        assert min(saved) >= elapsed - 6
+                        assert min(saved) >= elapsed - (args.pause if break_done else 0) - 6
                         next_report = (int(elapsed) // 300 + 1) * 300
                     done.wait(min(1, deadline - elapsed))
             finally:
@@ -154,6 +181,7 @@ def main():
         if args.auto_stop:
             assert any("time limit" in message for message in notices), notices
             print("Automatic stop verified at", args.seconds, "seconds.", flush=True)
+        assert not args.pause or break_done
         assert set(tracks) == set(devices)
         assert all(value > 0.05 for value in levels.values())
         for key, path in tracks.items():
@@ -193,6 +221,8 @@ def main():
                 "lines.",
                 flush=True,
             )
+            if args.backup:
+                trial.round_trip(tracks)
             assert count == args.transcribe
             assert all(f" · {key}]" in result for key in devices)
 

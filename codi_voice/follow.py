@@ -7,7 +7,7 @@ from collections import deque
 
 from gi.repository import GLib
 
-from . import activity, bridge, engine, policy
+from . import activity, bridge, engine, policy, presence
 
 
 class Follows:
@@ -65,6 +65,7 @@ class Follows:
         w = p.owner
         return bool(
             not self.closed
+            and not presence.away()
             and not (w.closing or w.busy or p.reviewing or p.machines.error or p.archived)
             and w.mode == "Chats"
             and w.is_active()

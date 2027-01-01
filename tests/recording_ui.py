@@ -121,7 +121,9 @@ def check(w, output, pump, save_window):
         write(folder, audio.MIC)
         if mode == "Meeting":
             write(folder, audio.PLAYBACK)
-            (folder / "bookmarks.json").write_text("[1.5]")
+            (folder / "bookmarks.json").write_text(
+                '[1.5,{"Microphone":2.25,"Computer":3.25},{"Computer":3.5}]'
+            )
     observed = []
 
     def open_test():
@@ -147,6 +149,13 @@ def check(w, output, pump, save_window):
 
     def apply(diag, player):
         save_window(diag, output / "Recordings.png")
+        for index in [0, 1]:
+            player.source.set_active(index)
+            menu = player.marks.get_popup().get_children()
+            mic = player.source.get_active_text() == audio.MIC
+            assert len(menu) == (2 if mic else 3)
+            menu[1].activate()
+            assert player.slider.get_value() == (2.25 if mic else 3.25)
         player.source.set_active(1)
         assert player.marks.get_visible()
         player.marks.get_popup().get_children()[0].activate()

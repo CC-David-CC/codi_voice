@@ -54,15 +54,6 @@ class Player(Gtk.Box):
         self.set_visible(item is not None)
         self.marks.set_visible(False)
         if item:
-            menu = Gtk.Menu()
-            for number, at in enumerate(archive.bookmarks(item.directory), 1):
-                jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
-                jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
-                menu.append(jump)
-            if menu.get_children():
-                menu.show_all()
-                self.marks.set_popup(menu)
-                self.marks.set_visible(True)
             for name in item.lengths:
                 self.source.append_text(name)
             self.source.set_sensitive(len(item.lengths) > 1)
@@ -75,6 +66,17 @@ class Player(Gtk.Box):
         if name and self.session:
             self.path = self.session.directory / (name + ".wav")
             self.duration = self.session.lengths[name]
+            self.marks.set_visible(False)
+            self.marks.set_popup(None)
+            menu = Gtk.Menu()
+            for number, at in archive.cues(self.session.directory, name):
+                jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
+                jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
+                menu.append(jump)
+            if menu.get_children():
+                menu.show_all()
+                self.marks.set_popup(menu)
+                self.marks.set_visible(True)
             self.slider.set_range(0, max(0.1, self.duration))
             self.display(0)
 

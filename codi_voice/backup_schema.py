@@ -12,7 +12,7 @@ import struct
 import wave
 from dataclasses import dataclass
 
-from . import audio, config, evidence, speakers, wave_io
+from . import archive, audio, config, evidence, speakers, wave_io
 from .engine import check
 
 SOURCES = (audio.MIC, audio.PLAYBACK, "Recording")
@@ -73,12 +73,6 @@ def manifest(data):
         uid = take["id"]
         ensure(identifier(uid) and uid not in ids and date(take["created"]))
         ids.add(uid)
-        ensure(
-            items(take["marks"], 50000)
-            and all(
-                type(mark) in (float, int) and 0 <= mark <= wave_io.MAX_DURATION for mark in take["marks"]
-            )
-        )
         ensure(items(take["sources"], 3) and all(src in SOURCES for src in take["sources"]))
         ensure(len(set(take["sources"])) == len(take["sources"]))
         ensure(
@@ -88,7 +82,7 @@ def manifest(data):
                 for key, reason in take["stopped"].items()
             )
         )
-        ensure(take["end"] in ("", "storage", "limit"))
+        ensure(take["end"] in ("", "storage", "limit", "sleep", "session"))
         tracks = take["tracks"]
         ensure(
             isinstance(tracks, dict)
@@ -96,6 +90,10 @@ def manifest(data):
             and all(label in SOURCES and number(size, 46, 2**32 + 7) for label, size in tracks.items())
         )
         ensure("Recording" not in tracks or len(tracks) == 1)
+        ensure(
+            items(take["marks"], 50000) and all(archive.valid_mark(mark, tracks) for mark in take["marks"])
+        )
+        ensure(len(json.dumps(take["marks"], separators=(",", ":"))) <= 1024**2)
     return data
 
 
@@ -213,6 +211,10 @@ def inspect(stream, stop):
             with wave.open(stream, "rb") as reader:
                 durations[(take["id"], label)] = reader.getnframes() / reader.getframerate()
             stream.seek(offset + n)
+        for mark in take["marks"]:
+            if isinstance(mark, dict):
+                for source, at in mark.items():
+                    ensure(at <= durations[(take["id"], source)] + 0.001)
     index = Index(data, start, stream.tell(), size)
     ensure(0 <= size - index.revisions_start <= MAX_HISTORY)
     known = {}

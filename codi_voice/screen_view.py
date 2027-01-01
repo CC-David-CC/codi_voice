@@ -7,13 +7,14 @@ import time
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import desktop
+from . import desktop, presence
 from .ui_parts import add, button, column, dialog, label, pad
 
 
 def choose(w, then=None):
-    if w.busy or w.closing or w.mode != "Screen":
+    if w.busy or w.closing or w.mode != "Screen" or presence.away():
         return
+    guard = presence.Guard()
     own = w.get_window().get_xid()
     dlg, body, ok = dialog(
         w, "Choose a window", "Capture window", width=882, height=510 if w.compact else 620
@@ -77,7 +78,7 @@ def choose(w, then=None):
     refresh()
     dlg.show_all()
     try:
-        if dlg.run() != Gtk.ResponseType.OK:
+        if dlg.run() != Gtk.ResponseType.OK or guard.expired():
             return
         item = listing.get_selected_row()
         if not item:
@@ -89,6 +90,7 @@ def choose(w, then=None):
 
 
 def capture(w, target, then):
+    guard = presence.Guard()
     w.set_busy(True)
     w.pending_capture = request = object()
     w.frame = w.point = None
@@ -118,6 +120,8 @@ def capture(w, target, then):
         nonlocal stable
         if w.closing or w.pending_capture is not request:
             return False
+        if guard.expired():
+            return finish("The session changed. Choose the window again.")
         if time.monotonic() - began > 2.6:
             return finish(
                 "The selected window did not come forward. Bring it into view, then choose it again."
@@ -142,6 +146,8 @@ def capture(w, target, then):
     def focus():
         if w.closing or w.pending_capture is not request:
             return False
+        if guard.expired():
+            return finish("The session changed. Choose the window again.")
         try:
             desktop.bring_forward(target)
         except RuntimeError, OSError, GLib.Error, subprocess.SubprocessError:

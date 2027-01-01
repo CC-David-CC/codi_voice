@@ -27,6 +27,16 @@ The audio check synthesizes both sides of a conversation, plays into the isolate
 
 For the separate label check run `"$app/venv/bin/python" -m tests.screen_labels`. The Ally centered all 16 synthetic labels at two font sizes with light, dark, inverted and outlined controls. Duplicate, mixed-color duplicate, partial and missing labels all needed manual placement. A desktop run found that an outline could hide a focused button from the local OCR engine. Codi now checks extra masks that remove long lines and consider contrasting text. If detections disagree, the coordinates remain unconfirmed. The model and the click reviewer still use the original captured image. OCR can miss a second label or confuse text with a button. Always verify the selected point yourself.
 
+### Lock, sleep and track timing
+
+```bash
+dbus-run-session -- bash tests/check-audio.sh --presence "$out/session"
+```
+
+This check runs the GTK app and the installed audio helper against virtual devices. A disposable D-Bus session supplies the screensaver and power signals. The test never locks or sleeps the real computer. It checks the clearing of Shared text, cancellation of pending desktop actions, stopping personal speech and playback, continuing a two-track meeting through lock and saving it on a simulated sleep request. Unit tests also cover wake without prior notification and interruption during a device read. Test the actual desktop locker and hardware sleep separately.
+
+One virtual pair reported 0.08 and 0.56 seconds of written audio when the same bookmark was placed. The old single-clock bookmark would have pointed past the microphone’s recorded position. The new check verifies each position, the recording warning and the independent tracks. Other tests exercise switching tracks, marks after device loss, crash recovery and restoration to a separate library. This preserves source positions. It cannot measure a headset’s internal latency.
+
 ### Keyboard and reading access
 
 ```bash
@@ -260,10 +270,12 @@ dbus-run-session -- bash tests/check-audio.sh --capture --seconds 14400 --auto-s
   --fixture seven.wav --playback-fixture four.wav --project --transcribe 7
 ```
 
-Supply the last command with two synthetic files. The four-hour test leaves stopping to the application. It records bookmarks every five minutes after the first check and exercises a simulated worker restart after speaker processing and the first recognized clip. It checks persistence, reuse of completed stages, duplicate completion refusal and links on each track. Reserve at least 1.5 GiB for the files plus processing space. Shorter tests with `--auto-stop` substitute the test duration for the normal limit.
+Supply the last command with two synthetic files. Add `--auto-count` to compare automatic counting with the expected count specified by `--transcribe`. Add `--pause 8` to stop advancing both tracks for eight seconds a third of the way through. Add `--backup` to encrypt the finished project with a disposable test passphrase and restore into an empty second library. That check compares every WAV digest and bookmark and resolves every restored utterance. Reserve at least 5 GiB for a full run with backup. The four-hour test leaves stopping to the application. It records bookmarks every five minutes after the first check and exercises a simulated worker restart after speaker processing and the first recognized clip. It checks persistence, reuse of completed stages, duplicate completion refusal and links on each track. Reserve at least 1.5 GiB for the files plus processing space. Shorter tests with `--auto-stop` substitute the test duration for the normal limit.
 
 This exercise uses the same recording loop as the app. It checks the WAV headers while the files are still open, then verifies the final sizes, permissions and signal at the beginning, middle and end. It uses a short synthetic phrase by default. The long run used `--fixture` with a separate synthetic four-voice WAV. Allow about 700 MB of temporary space for the long run. The fixture removes its own files at exit. Normal in-app recordings remain in the Recordings folder.
 
 On the earlier two-track recording implementation a real-time 10,820-second run on the Ally produced two independently playable WAVs. Each contained 10,818.24 seconds of audio in 346,183,724 bytes. The ongoing header, file permission, level, size and beginning/middle/end checks passed. This test used synthetic devices. It did not exercise physical microphone placement, network calling, suspend or a failing battery.
+
+A separate two-track project run on the Ally used Codi 0.8 with seven generated microphone voices, four on computer audio and a fixed microphone count. The 10,820-second test produced 10,818.24 and 10,818.20 seconds respectively. After the simulated worker interruption, Codi reused all three completed stages, refused duplicate completion and reopened 37 bookmarks and 6,369 distinct audio links. The test checked playback destinations at the beginning, middle and end of each track. Parakeet GPU processing with speaker analysis took 587.63 seconds. The result had seven microphone and four computer labels and 35 possible speech gaps. These figures measure a repeated fixture, with no human accuracy rating.
 
 The Ally also ran `--capture --seconds 5420 --mic-only --fixture seven.wav --transcribe 7` on a repeating seven-voice test signal. The WAV contained 5,418.28 seconds of audio in 173,385,004 bytes. Headers, permissions and the start, middle and end checks passed. Processing took 487.2 seconds and produced seven microphone labels and 1,502 lines. This run started on the earlier recording implementation with an explicit count. It checks sustained capture and processing, independent of the separate Nemotron auto-count benchmark.

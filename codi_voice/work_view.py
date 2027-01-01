@@ -6,7 +6,7 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import activity, audio, bridge, chats, policy, work_query
+from . import activity, audio, bridge, chats, policy, presence, work_query
 from .ui_parts import add, button, column, confirm, dialog, editor, label, put, read, row
 
 
@@ -543,12 +543,14 @@ class Work:
             self.finish.set()
             self.mic.set_sensitive(False)
             return
-        if self.busy or not self.dlg.is_active() or not policy.allowed("microphone"):
+        if self.busy or presence.away() or not self.dlg.is_active() or not policy.allowed("microphone"):
             return
         if self.owner.settings.warning:
             self.info(self.owner.settings.warning)
             return
         self.finish = finish = threading.Event()
+        state = audio.Controls()
+        state.guard = presence.Guard()
         opts = self.owner.options.copy()
         hint = self.owner.words.prompt() if policy.allowed("dictionary") else ""
 
@@ -570,6 +572,7 @@ class Work:
                     lambda t, v: GLib.idle_add(
                         update, stop, t + "   ·   Listening. Audio saved in Recordings."
                     ),
+                    controls=state,
                 )
                 policy.audit("capture_stop", "Chats")
             except Exception:
@@ -581,6 +584,9 @@ class Work:
             )
 
         def reviewed(words):
+            if state.guard.expired():
+                self.info("The session changed. Check Recordings to hear the take.")
+                return
             self.entry.set_text(self.owner.words.apply(words))
             self.info("Check the question, then tap Ask.")
 
