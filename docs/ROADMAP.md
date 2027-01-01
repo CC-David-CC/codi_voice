@@ -1,0 +1,51 @@
+# Codi Voice roadmap
+
+Codi Voice helps people dictate, talk with an assistant, review meetings and operate their computer. Voice Lab owns character voices, narration, audiobook production and voice development. SoundCraft owns multitrack editing, mixing and mastering. Codi should hand off original recordings and transcripts to those tools without changing the source audio.
+
+The [README](../README.md) describes the current release. A checked box below means the feature is implemented and has a repeatable check. The [validation notes](validation.md) describe the tests and their limits.
+
+## P0 · Trustworthy recording
+
+A meeting is useful even if the transcription fails. Keep both sources playable and show a problem while the user can still fix it.
+
+- [x] Keep all five microphone modes by default, including stopped takes and unsent drafts. Keep the microphone off until the user initiates capture.
+- [x] Record in-person meetings on the room microphone. For online and hybrid meetings, optionally capture computer output in a separate WAV.
+- [ ] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
+- [ ] Add pause, resume, persistent bookmarks and remaining time based on storage.
+- [ ] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
+- [ ] Add retention and deletion controls. Preserve existing files when the policy changes. Explain that local WAVs are unencrypted.
+
+## P1 · Meeting projects and evidence
+
+A reviewer should be able to tap an action item, hear the conversation that supports it, correct a speaker and return tomorrow to the same project.
+
+- [x] Separate speakers locally, edit names, reassign one line and replay a timestamp.
+- [ ] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
+- [ ] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
+- [ ] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
+- [ ] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
+
+## P2 · Dictation
+
+- [ ] Start fresh after a successful paste. Preserve the draft if the user cancels or the target changes. Provide reviewed undo.
+- [ ] Offer global push-to-talk, partial transcripts, punctuation, formatting and spoken corrections.
+- [ ] Apply personal and project vocabularies to recognition. Support technical names, filenames, code, numbers and web addresses. Offer terms that are repeatedly corrected for review.
+
+## P3 · Natural conversation
+
+- [ ] Adapt to room noise and handle echo. Allow speech to interrupt a spoken response.
+- [ ] Stream recognition and responses. Offer a choice of voices and speaking speed.
+- [ ] Keep local conversation context with a clear way to erase it. Recover from a disconnected Bluetooth headset.
+
+## P4 · Codex and QCodex
+
+- [x] Browse each local account separately, dictate a draft, hear replies and review a message before sending.
+- [ ] Start with the two local app servers. Make it easy to name and test an additional host, keep account boundaries clear and show the destination on every review.
+- [ ] Answer questions about active workers, failed tests, blocked projects and proposed changes. Read results aloud when the user asks to follow a job.
+- [ ] Support reviewed instructions, cancellation and approvals where the server permits them. Preserve the native client’s authority and show an explicit handoff when required.
+
+## Choosing local models
+
+Test the same audio across candidates and processors. Measure transcription errors, speaker attribution, missed overlap, processing time and memory separately. Compare matched room microphones and headsets as well as controlled noise, low levels, clipping, distance and simultaneous voices. Keep synthetic scores separate from human speech. A model's speed on a server GPU does not establish its speed on a handheld.
+
+The intended speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. Compare Whisper, Parakeet TDT and streaming Nemotron ASR before changing transcription defaults. Keep microphone recordings on the device throughout this evaluation.

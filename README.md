@@ -1,5 +1,7 @@
 # Codi Voice
 
+[Roadmap and app boundaries](docs/ROADMAP.md) · [Validation and benchmarks](docs/validation.md)
+
 Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on the same computer.
 
 **Every microphone take is saved on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
