@@ -58,7 +58,7 @@ def main():
                         finish.set()
                         engine.terminate(one)
                         engine.terminate(two)
-                assert max(levels) > 0.05
+                assert all(max(sample.get(name, 0.0) for sample in levels) > 0.05 for name in tracks)
                 text = audio.recognize(tracks, stop, print, meeting=meeting, label_speakers=meeting)
                 print("Meeting" if meeting else "Speech", text, flush=True)
                 assert "friday" in text.lower()

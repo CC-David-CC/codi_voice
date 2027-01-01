@@ -102,9 +102,10 @@ button#listening label {color:#7b281b;}
 .compact #library #thread #thread-title, .compact #library button#filter label, .compact #library #list-hint, .compact #chat-status {font-size:17px;}
 .compact #library #thread #folder, .compact #library #thread #activity {font-size:15px;}
 .compact textview#conversation text {font-size:20px;}
-entry#person {background:#fffefa; border:1px solid #b3c9bd; border-radius:14px; padding:7px 13px; min-height:38px; caret-color:#155343;}
-entry#person:focus {border-color:#286850; box-shadow:0 0 0 1px #286850 inset;}
-entry#person selection {background:#205b49; color:white;}
+entry#person, entry#transcript-find {background:#fffefa; border:1px solid #b3c9bd; border-radius:14px; padding:7px 13px; min-height:38px; caret-color:#155343;}
+entry#person:focus, entry#transcript-find:focus {border-color:#286850; box-shadow:0 0 0 1px #286850 inset;}
+entry#person selection, entry#transcript-find selection {background:#205b49; color:white;}
+.compact entry#transcript-find {padding:5px 10px;min-height:32px;}
 #voice #speaker-count button {background:#f1f5ef; color:#163c32; padding:5px 12px; min-height:32px;}
 #voice #speaker-count cellview, #voice #speaker-count arrow {color:#163c32;}
 #recordings {background:#fffefa; border-radius:15px;}

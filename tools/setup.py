@@ -23,6 +23,7 @@ from codi_voice.paths import (
     DATA,
     HOME,
     MODELS,
+    NEMO,
     SEGMENTATION,
     TOOLS,
     prepare,
@@ -112,8 +113,109 @@ def prepare_speakers(archives):
             out.replace(dest / name)
 
 
+def build_env(stage, packages=()):
+    """Use Ubuntu development packages in a disposable build tree."""
+    env = os.environ.copy()
+    sdk = stage / "sdk/usr"
+    flags = []
+    if not all(
+        (
+            shutil.which("glslc"),
+            Path("/usr/include/vulkan/vulkan.h").exists(),
+            Path("/usr/include/spirv/unified1/spirv.h").exists(),
+        )
+    ):
+        packages = (*packages, "libvulkan-dev", "glslc", "libshaderc1", "spirv-headers")
+        env.update(VULKAN_SDK=str(sdk), PATH=f"{sdk}/bin:{env['PATH']}")
+        flags.extend(
+            [
+                f"-DVulkan_INCLUDE_DIR={sdk}/include",
+                f"-DVulkan_GLSLC_EXECUTABLE={sdk}/bin/glslc",
+                "-DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
+            ]
+        )
+    if packages:
+        execute("apt-get", "download", *packages, cwd=stage)
+        for pkg in stage.glob("*.deb"):
+            execute("dpkg-deb", "-x", pkg, stage / "sdk")
+        env.update(
+            CMAKE_PREFIX_PATH=str(sdk),
+            LD_LIBRARY_PATH=f"{sdk}/lib/x86_64-linux-gnu",
+            CPLUS_INCLUDE_PATH=f"{sdk}/include",
+            C_INCLUDE_PATH=f"{sdk}/include",
+        )
+    env["CMAKE_BUILD_PARALLEL_LEVEL"] = "4"
+    return env, flags
+
+
+def build_nemo(archives):
+    tag = "-".join(e[1][:14] for e in MANIFEST if e[0].startswith("nemo-"))
+    stamp = NEMO.parent / "build-id"
+    files = ("nemo-speech", "libnemo_speech_asr.so", "libsentencepiece.so.0")
+    if (
+        stamp.is_file()
+        and stamp.read_text().strip() == tag
+        and all((stamp.parent / f).is_file() for f in files)
+    ):
+        return
+    with tempfile.TemporaryDirectory(prefix="nemo-", dir=DATA) as tmp:
+        stage = Path(tmp)
+        source = extract(archives["nemo-src.tar.gz"], stage / "source")
+        llama = extract(archives["nemo-llama-src.tar.gz"], stage / "ggml")
+        # NeMo-Speech patches a copy of its own pinned llama.cpp submodule.
+        submodule = source / "llama.cpp"
+        if submodule.is_dir():
+            submodule.rmdir()
+        llama.rename(submodule)
+        env, flags = build_env(stage, ("libsentencepiece0", "libsentencepiece-dev"))
+        build = stage / "build"
+        execute(
+            "cmake",
+            "-S",
+            source,
+            "-B",
+            build,
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_SKIP_RPATH=ON",
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DGGML_NATIVE=ON",
+            "-DGGML_VULKAN=ON",
+            "-DGGML_CUDA=OFF",
+            "-DNEMO_SPEECH_BUILD_DIAR=ON",
+            "-DNEMO_SPEECH_BUILD_ASR=ON",
+            "-DNEMO_SPEECH_BUILD_TTS=OFF",
+            "-DNEMO_SPEECH_BUILD_MIC_CAPTURE=OFF",
+            "-DBUILD_TESTING=OFF",
+            *flags,
+            env=env,
+        )
+        execute("cmake", "--build", build, "--target", "nemo-speech", "-j", "4", env=env)
+        sdk = stage / "sdk/usr"
+        bundle = private(stage / "runtime")
+        for name in files:
+            root = sdk / "lib/x86_64-linux-gnu" if name.startswith("libsentence") else build / "bin"
+            shutil.copy2(root / name, bundle / name)
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(source / name, bundle / name)
+        shutil.copyfile(submodule / "LICENSE", bundle / "LICENSE-llama.cpp")
+        shutil.copyfile(sdk / "share/doc/libsentencepiece0/copyright", bundle / "LICENSE-sentencepiece")
+        execute(
+            bundle / NEMO.name,
+            "diarize",
+            "--help",
+            env=dict(os.environ, LD_LIBRARY_PATH=str(bundle)),
+            stdout=subprocess.DEVNULL,
+        )
+        private(NEMO.parent)
+        for src in bundle.iterdir():
+            src.replace(NEMO.parent / src.name)
+        write_private(stamp, tag + "\n")
+
+
 def build_engines(archives):
-    tag = "-".join(e[1][:14] for e in MANIFEST if e[0].endswith(".tar.gz"))
+    tag = "-".join(e[1][:14] for e in MANIFEST if e[0] in {"llama.tar.gz", "whisper-src.tar.gz"})
     stamp = TOOLS / "build-id"
     if (
         stamp.exists()
@@ -125,36 +227,7 @@ def build_engines(archives):
         stage = Path(tmp)
         llama = extract(archives["llama.tar.gz"], stage / "bin")
         whisper = extract(archives["whisper-src.tar.gz"], stage / "src")
-        # Keep the optional SDK in the build directory. No system package changes.
-        env = os.environ.copy()
-        sdk_flags = []
-        sdk = stage / "sdk/usr"
-        if not all(
-            (
-                shutil.which("glslc"),
-                Path("/usr/include/vulkan/vulkan.h").exists(),
-                Path("/usr/include/spirv/unified1/spirv.h").exists(),
-            )
-        ):
-            execute(
-                "apt-get", "download", "libvulkan-dev", "glslc", "libshaderc1", "spirv-headers", cwd=stage
-            )
-            for pkg in stage.glob("*.deb"):
-                execute("dpkg-deb", "-x", pkg, stage / "sdk")
-            env.update(
-                VULKAN_SDK=str(sdk),
-                PATH=f"{sdk}/bin:{env['PATH']}",
-                CMAKE_PREFIX_PATH=str(sdk),
-                LD_LIBRARY_PATH=f"{sdk}/lib/x86_64-linux-gnu",
-            )
-            sdk_flags.extend(
-                [
-                    f"-DVulkan_INCLUDE_DIR={sdk}/include",
-                    f"-DVulkan_GLSLC_EXECUTABLE={sdk}/bin/glslc",
-                    "-DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
-                ]
-            )
-        env["CMAKE_BUILD_PARALLEL_LEVEL"] = "4"
+        env, sdk_flags = build_env(stage)
         build = stage / "build"
         execute(
             "cmake",
@@ -279,6 +352,7 @@ def main():
         archives = {e[0]: fetch(e, args.artifacts) for e in MANIFEST}
         prepare_speakers(archives)
         build_engines(archives)
+        build_nemo(archives)
         prepare_ocr()
         print("Offline models and engines are ready.")
     if not args.prepare_only:

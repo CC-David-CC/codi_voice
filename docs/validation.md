@@ -83,7 +83,7 @@ check_meeting --speakers 7 --seconds 5400
 check_meeting --speakers 4 --seconds 10800
 ```
 
-Each scenario uses three rounds of different sentences and speaking order. Long files repeat the script with varied levels and pauses. The app receives one mixed WAV and the true number of speakers. Pass `--auto` to withhold the count. The short room simulation adds unequal volume, delayed reflections, random noise and some simultaneous speech. The fixture never plays through the desktop.
+Add `--cluster` to reproduce the original pyannote and WeSpeaker baseline below. Add `--cpu` to disable Vulkan. Each scenario uses three rounds of different sentences and speaking order. Long files repeat the script with varied levels and pauses. The app receives one mixed WAV and the true number of speakers. Pass `--auto` to withhold the count. The short room simulation adds unequal volume, delayed reflections, random noise and some simultaneous speech. The fixture never plays through the desktop.
 
 The scoring script matches anonymous labels to synthetic voices once per recording. It counts the dominant speaker by the duration of overlap with each complete reference utterance. A second check aligns case-normalized words to the script and counts exact matches assigned to the right voice. Missing words lose credit. Extra words appear in the transcript count. This measure differs from both word error rate and diarization error rate.
 
@@ -94,6 +94,14 @@ The scoring script matches anonymous labels to synthetic voices once per recordi
 | 3 h with four voices | 2,765 / 2,789 | 31,049 / 33,234 | 16 min 32 s | 3,156 MiB |
 
 Processing time covers speaker labeling and English transcription, excluding note generation. Each run used one track. The synthetic speech, repeated words and known count make the clean fixtures much easier than an actual meeting. Synthesis timing, room acoustics, voice similarity, device load and power limits change the results. Check important statements against the original audio.
+
+### Speaker analysis on the Ally
+
+With [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) 0.4.0 and [Nemotron 3 Diarization Q8](https://huggingface.co/nvidia/Nemotron-3-Diarization), the same long WAVs required 19.55 seconds for 90 minutes and 42.21 seconds for three hours on Radeon Vulkan. This measures speaker analysis alone, using `v3-offline` with a streaming speaker cache. The model estimated seven and four speakers without a supplied count. The dominant label matched on 1,417 of 1,417 turns and 2,789 of 2,789 turns respectively.
+
+Reassigning the **same** Whisper Small segments to these new speaker intervals gave 16,583 of 17,072 and 31,941 of 33,234 aligned reference words with the correct speaker. This isolates attribution. A fresh transcription can differ because the segment boundaries also influence where Whisper cuts the audio. Synthetic results do not establish human meeting accuracy.
+
+The independent meter check feeds one silent and one loud source. The stalled input test stops sending microphone frames while computer audio continues. The desktop check pastes two successive drafts, changes focus, reopens two clips with identical time and speaker labels, and verifies each playback target. No real clipboard, microphone or personal chat is used in these tests.
 
 ### Real-time file capture
 

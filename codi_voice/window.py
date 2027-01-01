@@ -9,10 +9,11 @@ from pathlib import Path
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
-from . import audio, bridge, desktop, engine, markers, paths, speakers
+from . import archive, audio, bridge, desktop, engine, markers, paths, preferences, speakers
 from .chat_view import ChatView
 from .recording_view import recordings
 from .speaker_view import SpeakerNames
+from .transcript_find import TranscriptFind
 from .ui_parts import (
     ICON,
     Preview,
@@ -53,7 +54,7 @@ MODES = {
         "x-office-document-symbolic",
         "Meeting transcript",
         "Record with permission, open a WAV, or paste your transcript here.",
-        "Record with permission. Tap a speaker label to add a name.",
+        "In person, use the mic alone. For Teams or hybrid meetings, add computer sound.",
     ),
     "Chats": ("mail-message-new-symbolic", "Saved chats", "", ""),
 }
@@ -90,14 +91,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.job_id = 0
         self.stop = threading.Event()
         self.finish = threading.Event()
-        self.options = {"quick": False, "cpu": False, "say": True, "chat_say": False}
-        try:
-            saved = json.loads(paths.SETTINGS.read_text())
-            for key in self.options:
-                if isinstance(saved.get(key), bool):
-                    self.options[key] = saved[key]
-        except OSError, ValueError, AttributeError:
-            pass
+        self.options = preferences.options()
+        self.speaker.device = self.options["output"]
+        self.capture_state = audio.Controls()
         self._build()
         self.connect("delete-event", self.leave)
         self.connect("key-press-event", self.keypress)
@@ -105,6 +101,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.get_child().show_all()
         self.choose("Dictate", initial=True)
         self.show()
+        if archive.maintain():
+            self.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
 
     def _build(self):
         gap = 9 if self.compact else 18
@@ -143,6 +141,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.pages.add_named(main, "local")
         side = add(main, column())
         side.set_name("voice")
+        side.set_hexpand(False)
         side.set_size_request(338 if self.compact else 441, -1)
         panel = add(side, pad(column(gap), gap + 6), True)
         self.kicker = add(panel, label("", "kicker", align=0.5))
@@ -158,9 +157,26 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.stage.add_named(self.preview, "image")
         self.preview.set_tooltip_text("Tap the preview to choose a point and review it.")
         self.timer = add(panel, label("", "time", align=0.5))
-        self.level = add(panel, Gtk.ProgressBar())
+        self.levels = add(panel, Gtk.Grid(column_spacing=12, row_spacing=6))
+        self.level, self.computer_level = Gtk.ProgressBar(), Gtk.ProgressBar()
+        self.source_labels = []
+        for i, (name, bar) in enumerate(((audio.MIC, self.level), (audio.PLAYBACK, self.computer_level))):
+            caption = label(name, "sub")
+            self.source_labels.append(caption)
+            self.levels.attach(caption, 0, i, 1, 1)
+            bar.set_valign(Gtk.Align.CENTER)
+            bar.set_hexpand(True)
+            bar.get_accessible().set_name(name + " level")
+            self.levels.attach(bar, 1, i, 1, 1)
         self.subtext = add(panel, label("", "sub", wrap=True, align=0.5))
         self.subtext.set_justify(Gtk.Justification.CENTER)
+        self.record_controls = add(panel, row(8))
+        self.pause_button = add(
+            self.record_controls, button("Pause", self.pause_capture, "media-playback-pause-symbolic"), True
+        )
+        self.bookmark_button = add(
+            self.record_controls, button("Bookmark", self.bookmark, "bookmark-new-symbolic"), True
+        )
         self.capture_button = add(
             panel, button("Capture window", self.capture_window, "camera-photo-symbolic")
         )
@@ -183,7 +199,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.speaker_count.set_active(0)
         self.speaker_count.get_accessible().set_name("Number of speakers")
         self.speaker_count.set_tooltip_text(
-            "Number of people speaking into the microphone or on an imported WAV. Computer sound uses Auto."
+            "Choose a count for the microphone or an imported WAV. For more than 8 voices, choose 9–20. Computer sound uses Auto."
         )
         self.label_speakers.connect(
             "toggled", lambda check: self.speaker_count.set_sensitive(check.get_active())
@@ -195,9 +211,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.content = add(main, column(), True)
         self.content.set_name("panel")
         paper = add(self.content, pad(column(gap), gap + 5), True)
-        bar = add(paper, row(7))
+        header = add(paper, Gtk.Stack())
+        header.set_homogeneous(False)
+        bar = row(7)
+        header.add_named(bar, "title")
         self.heading = add(bar, label("", "title"), True)
         self.heading.set_ellipsize(Pango.EllipsizeMode.END)
+        self.find_button = add(
+            bar, button("Find", lambda: self.finder.open(), "edit-find-symbolic", "plain")
+        )
+        self.find_button.set_tooltip_text("Find a word, name or timestamp in the transcript (Ctrl+F).")
         self.replay = add(bar, button("Read aloud", self.read_aloud, "audio-volume-high-symbolic", "plain"))
         self.erase = add(bar, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
         self.result_box, self.result, self.result_hint = editor("", False, "response")
@@ -206,6 +229,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         add(paper, self.draft_box, True)
         self.draft.get_buffer().connect("changed", self.editing)
         self.names = SpeakerNames(self)
+        self.finder = TranscriptFind(self.draft, header)
         action_row = add(paper, row(9))
         self.copy_button = add(action_row, button("Copy", self.copy, "edit-copy-symbolic"))
         self.save_button = add(action_row, button("Save", self.save, "document-save-symbolic"))
@@ -233,6 +257,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.system_audio,
             self.labels,
             self.names_button,
+            self.finder,
             self.hands,
             self.capture_button,
             self.pin_button,
@@ -273,7 +298,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         for i, amp in enumerate(bars):
             x = w / 2 + (i - len(bars) // 2) * pitch
             if self.recording:
-                amp *= 0.18 + 0.88 * self.level.get_fraction()
+                amp *= 0.18 + 0.88 * max(self.level.get_fraction(), self.computer_level.get_fraction())
             height = min(h * 0.73, 146) * amp
             cr.set_source_rgba(0.83, 0.97, 0.66, 0.46 + 0.51 * min(1, amp + 0.3))
             cr.move_to(x, (h - height) / 2)
@@ -314,6 +339,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         draft = read(self.draft)
         filled = bool(draft.strip())
+        self.find_button.set_sensitive(not self.busy and filled)
         self.names_button.set_sensitive(
             not self.busy and self.mode == "Meeting" and bool(speakers.HEADER.search(draft))
         )
@@ -343,6 +369,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self._choosing = False
             return
         self.drafts[self.mode] = read(self.draft)
+        if self.mode == "Meeting":
+            self.names.saved = self.names.snapshot()
+            self.names.restore([])
+        self.finder.close()
         if self.mode == "Chats":
             self.chat.leave()
         if self.mode == "Screen" and mode != "Screen":
@@ -351,6 +381,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.dialogue["Screen"].clear()
         self.mode = mode
         put(self.draft, self.drafts[mode])
+        if mode == "Meeting":
+            self.names.restore(self.names.saved)
         self._choosing = False
         self.hands.set_active(False)
         self.system_audio.set_active(False)
@@ -367,6 +399,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def refresh(self):
         mode = self.mode
         in_chats = mode == "Chats"
+        saving = mode == "Meeting" and self.recording
+        self.cancel.set_label("Stop without transcribing" if saving else "Stop")
+        self.cancel.set_tooltip_text(
+            "The audio stays in Recordings. You can transcribe it later."
+            if saving
+            else "Stop this operation."
+        )
         self.chat_new.set_visible(in_chats)
         self.external.set_visible(not in_chats)
         self.pages.set_visible_child_name("chats" if in_chats else "local")
@@ -377,8 +416,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         _, title, hint, sub = MODES[mode]
         voice = mode in ("Screen", "Talk")
         self.heading.set_text(title)
-        if mode == "Meeting" and self.system_audio.get_active():
-            sub = "Count room voices here. Computer voices use Auto. Headphones help avoid echoes."
+        computer = self.system_audio.get_active()
+        if mode == "Meeting" and computer:
+            sub = "The mic and all computer sounds go to separate files. Count only room voices."
         if self.recording and mode == "Meeting":
             sub = (
                 "Saving microphone and computer audio."
@@ -392,7 +432,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             {
                 "Talk": "LOCAL CONVERSATION",
                 "Screen": "WINDOW PREVIEW",
-                "Meeting": "MEETING AUDIO" if self.recording else "PRIVATE NOTES",
+                "Meeting": "MIC + COMPUTER" if computer else "MICROPHONE ONLY",
                 "Dictate": "VOICE TO TEXT",
             }[mode]
         )
@@ -401,6 +441,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.system_audio.set_visible(setup)
         self.labels.set_visible(setup)
         self.names_button.set_visible(mode == "Meeting")
+        self.find_button.set_visible(mode == "Meeting")
         self.hands.set_visible(mode == "Talk")
         self.capture_button.set_visible(mode == "Screen")
         self.pin_button.set_visible(mode == "Screen" and self.frame is not None)
@@ -408,7 +449,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.preview.display(self.frame, self.point)
         self.stage.set_visible_child_name("image" if self.frame else "waves")
         self.timer.set_visible(self.recording)
-        self.level.set_visible(self.recording)
+        dual = mode == "Meeting" and computer
+        self.levels.set_visible(self.recording)
+        self.record_controls.set_visible(saving)
+        self.computer_level.set_visible(dual)
+        for caption in self.source_labels:
+            caption.set_visible(dual)
         self.cancel.set_visible(self.busy)
         self.hint.set_visible(not self.busy)
         self.replay.set_visible(mode != "Screen")
@@ -532,9 +578,32 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return {}
         return {
             "label_speakers": True,
+            "nemotron": self.options["nemotron"],
             "first_speaker": speakers.next_number(read(self.draft)),
             "speaker_count": max(0, self.speaker_count.get_active()),
         }
+
+    def pause_capture(self):
+        if not self.recording or self.mode != "Meeting":
+            return
+        state = self.capture_state
+        if state.paused.is_set():
+            state.paused.clear()
+            style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
+            self.info("Recording resumed.")
+        else:
+            state.paused.set()
+            style_button(self.pause_button, "Resume", "media-playback-start-symbolic")
+            self.info("Paused. Incoming audio is discarded until you resume.")
+
+    def bookmark(self):
+        if self.recording and self.mode == "Meeting":
+            try:
+                at = self.capture_state.bookmark()
+                if at is not None:
+                    self.info(f"Saved bookmark {len(self.capture_state.bookmarks)} at {audio.stamp(at)}.")
+            except OSError:
+                self.info("Could not save a bookmark. Recording continues.")
 
     def toggle_mic(self):
         if self.mode == "Chats" and not self.chat.mic.get_visible():
@@ -566,24 +635,43 @@ class VoiceWindow(Gtk.ApplicationWindow):
         speaker_settings = self.speaker_options()
         auto = self.mode == "Talk" and self.hands.get_active()
         self.finish = threading.Event()
+        self.capture_state = state = audio.Controls()
+        style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
+        self.record_controls.set_sensitive(False)
         self.recording = True
+        self.finder.close()
         self.timer.set_text("00:00")
         self.level.set_fraction(0)
+        self.computer_level.set_fraction(0)
         self.refresh()
         waiting_for_audio = True
 
-        def meter(t, value):
+        def meter(t, values):
             nonlocal waiting_for_audio
             if self.closing or self.stop.is_set():
                 return False
             if waiting_for_audio:
-                self.info("Listening. Saving audio in Recordings. Tap Finish when you’re done.")
+                self.record_controls.set_sensitive(True)
+                self.info(
+                    warnings[0]
+                    if warnings
+                    else "Listening. Saving audio in Recordings. Tap Finish when you’re done."
+                )
                 waiting_for_audio = False
+            value = values.get(audio.MIC, 0.0)
             if self.mode == "Chats":
                 self.chat.meter(t, value)
                 return False
             self.timer.set_text(t)
             self.level.set_fraction(value)
+            if meeting:
+                note = "Paused" if state.paused.is_set() else state.warning or "Recording"
+                self.subtext.set_text(f"{note} · {audio.stamp(state.remaining)} left")
+            if system:
+                self.computer_level.set_fraction(values.get(audio.PLAYBACK, 0.0))
+                if len(values) == 1:
+                    remaining = next(iter(values))
+                    self.kicker.set_text(remaining.upper() + " ONLY")
             self.signal.queue_draw()
             return False
 
@@ -598,16 +686,18 @@ class VoiceWindow(Gtk.ApplicationWindow):
         warnings = []
 
         def work(stop, progress):
-            def level(t, value):
-                GLib.idle_add(meter, t, value)
+            def level(t, values):
+                GLib.idle_add(meter, t, values)
 
             def warn(message):
                 warnings.append(message)
                 progress(message)
 
-            devices = audio.inputs(system)
+            devices = audio.inputs(system, self.options["microphone"], self.options["output"])
             try:
-                location = audio.new_recording(mode)
+                location = audio.new_recording(
+                    mode, self.options["meeting_days" if meeting else "other_days"]
+                )
                 tracks = audio.capture(
                     location,
                     devices,
@@ -617,6 +707,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                     meeting=meeting,
                     hands_free=auto,
                     notify=warn,
+                    controls=state,
                 )
             except OSError as exc:
                 raise RuntimeError(
@@ -640,7 +731,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info(warnings[0])
 
         def failed(message):
-            self.info((warnings[0] if warnings else message) + " Check Recordings for saved audio.")
+            if meeting and not warnings and message == "Stopped.":
+                self.info("Stopped. Open Recordings to play or transcribe saved audio.")
+            else:
+                self.info((warnings[0] if warnings else message) + " Check Recordings for saved audio.")
 
         self.run_job("Starting the microphone…", work, done, on_error=failed)
 
@@ -649,10 +743,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.chat.received(text)
             return
         prefix = read(self.draft).strip()
-        if self.mode == "Meeting" and tracks:
-            self.names.register(text, tracks)
-        sep = "\n\n" if self.mode == "Meeting" else " "
-        put(self.draft, (prefix + sep + text).strip(), end=True)
+        if self.mode == "Meeting":
+            self.names.append(text, tracks or {})
+        else:
+            put(self.draft, (prefix + " " + text).strip(), end=True)
         if self.mode in ("Talk", "Screen"):
             self.ask_local()
         else:
@@ -777,13 +871,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("That location isn’t writable.")
 
     def clear(self):
+        self.finder.close()
         self.hands.set_active(False)
         put(self.draft, "")
         self.drafts[self.mode] = ""
         self.dialogue[self.mode].clear()
         if self.mode == "Meeting":
             self.notes = ""
-            self.names.sources.clear()
+            self.names.restore([])
+            self.names.saved = []
         self.frame = self.point = None
         self.refresh()
         self.info("Cleared this workspace. Audio is still in Recordings.")
@@ -829,6 +925,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         def paste():
             desktop.paste(target, text)
+            # Keep the draft on a failed focus check or a canceled review.
+            if self.mode == "Dictate" and read(self.draft) == text:
+                self.drafts["Dictate"] = ""
+                put(self.draft, "")
             self.info(f"Paste shortcut sent to {target.app}.")
 
         self.show_other(430, paste)
@@ -1014,37 +1114,24 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job(f"Waiting for {product}…", work, done, remote=product)
 
     def preferences(self):
-        dlg, body, _ = dialog(self, "Codi Voice settings", "Save settings", width=760)
-        opts = {}
-        for key, text in (
-            ("quick", "Faster dictation with Whisper Base"),
-            ("cpu", "Use CPU only for local models"),
-            ("say", "Read Talk replies aloud"),
-            ("chat_say", "Read my new chat replies aloud while I’m here"),
-        ):
-            opts[key] = add(body, Gtk.CheckButton(label=text))
-            opts[key].set_active(self.options[key])
-        explanation = label(
-            "Whisper Small handles English speech by default. Qwen reads the screen and answers locally. "
-            "All microphone audio stays in Recordings until deleted, including unsent drafts. "
-            "Chats are saved by the selected assistant. Save writes a text file. "
-            "Copy and Paste use the system clipboard.",
-            wrap=True,
-            style="meta",
-        )
-        explanation.set_max_width_chars(54)
-        add(body, explanation)
-        dlg.show_all()
-        if dlg.run() == Gtk.ResponseType.OK:
-            self.options = {k: widget.get_active() for k, widget in opts.items()}
-            paths.write_private(paths.SETTINGS, json.dumps(self.options) + "\n")
-            self.info("Saved settings on this device.")
-        dlg.destroy()
+        preferences.settings(self)
 
     def keypress(self, _, event):
         if event.keyval == Gdk.KEY_Escape and self.busy:
             self.abort()
             return True
+        if self.mode == "Meeting" and not self.busy:
+            ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+            if ctrl and event.keyval in (Gdk.KEY_f, Gdk.KEY_F) and self.find_button.get_sensitive():
+                self.finder.open()
+                return True
+            if self.finder.active():
+                if event.keyval == Gdk.KEY_Escape:
+                    self.finder.close()
+                    return True
+                if self.finder.entry.is_focus() and event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                    self.finder.move(-1 if event.state & Gdk.ModifierType.SHIFT_MASK else 1)
+                    return True
         if event.keyval == Gdk.KEY_F8:
             self.toggle_mic()
             return True

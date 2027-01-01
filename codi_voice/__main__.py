@@ -16,6 +16,8 @@ def doctor(probe=False):
     success = True
     for p in (
         paths.WHISPER,
+        paths.NEMO,
+        paths.NEMOTRON,
         paths.LLAMA,
         paths.OCR,
         paths.MODEL,

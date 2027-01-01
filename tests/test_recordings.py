@@ -102,6 +102,33 @@ class Retention(unittest.TestCase):
         with wave.open(io.BytesIO(checkpoints[0])) as wav:
             self.assertEqual(wav.readframes(wav.getnframes()), self.data)
 
+    def test_silent_microphone_is_visible_when_computer_is_loud(self):
+        folder = audio.new_recording("Meeting")
+        finish = threading.Event()
+        samples = []
+
+        def meter(_, values):
+            samples.append(values)
+            finish.set()
+
+        with (
+            source(bytes(len(self.data))) as mic,
+            source(self.data) as playback,
+            patch.object(audio.sp, "Popen", side_effect=[mic, playback]),
+            patch.object(audio, "time") as clock,
+            patch.object(audio, "level", side_effect=lambda block: 0.2 if any(block) else 0.0),
+        ):
+            clock.monotonic.side_effect = [0, 0.25]
+            audio.capture(
+                folder,
+                {audio.MIC: "silent", audio.PLAYBACK: "loud"},
+                finish,
+                threading.Event(),
+                meter,
+                meeting=True,
+            )
+        self.assertEqual(samples, [{audio.MIC: 0.0, audio.PLAYBACK: 1.0}])
+
     def test_losing_one_source_keeps_other_track(self):
         folder = audio.new_recording("Meeting")
         finish = threading.Event()

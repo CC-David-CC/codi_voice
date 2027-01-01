@@ -171,6 +171,8 @@ def main():
     parser.add_argument("--speakers", type=int, choices=[4, 7], default=7)
     parser.add_argument("--seconds", type=int, default=0, help="0 for one cycle or up to 14400 s")
     parser.add_argument("--room", action="store_true", help="Add synthetic noise, echoes and overlap")
+    parser.add_argument("--cluster", action="store_true", help="Use the pyannote and WeSpeaker fallback")
+    parser.add_argument("--cpu", action="store_true", help="Disable Vulkan for this run")
     parser.add_argument(
         "--auto", action="store_true", help="Allow the model to estimate the number of voices"
     )
@@ -198,6 +200,8 @@ def main():
                 lambda _: None,
                 meeting=True,
                 label_speakers=True,
+                cpu=args.cpu,
+                nemotron=not args.cluster,
                 speaker_count=0 if args.auto else args.speakers,
             )
         print(f"Total processing took {time.monotonic() - started:.2f} s")

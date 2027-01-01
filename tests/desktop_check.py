@@ -5,6 +5,7 @@ import json
 import os
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import gi
 
@@ -103,6 +104,7 @@ def meeting_names(w, output):
     assert read(w.draft).count("Morgan (Speaker 1)") == 2 and "Alex (Speaker 2)" in read(w.draft)
     assert not w.notes and len(speakers.people(read(w.draft))) == 2
     save_window(w, output / "Meeting-named.png")
+    recording_ui.find_in_meeting(w, output, pump, save_window)
 
     def cancel():
         for diag in Gtk.Window.list_toplevels():
@@ -143,7 +145,8 @@ def meeting_names(w, output):
     w.names.edit(read(w.draft).index("[00:09"))
     assert "[00:09 · Speaker 3 · Microphone]" in read(w.draft)
     assert read(w.draft).count("Morgan (Speaker 1)") == 1
-    assert w.names.sources[3, "Microphone", "00:09"] == paths.CACHE / "test-mic.wav"
+    uid = w.names.bindings()[read(w.draft).index("[00:09")]
+    assert Path(w.names.sources[uid]["path"]) == paths.CACHE / "test-mic.wav"
     print("Single-line speaker correction passed")
     w.label_speakers.set_active(False)
     assert w.speaker_options() == {}
@@ -228,6 +231,42 @@ def main():
     w.present()
     pump(0.45)
     assert not w.recording and not w.busy
+    with (
+        patch("codi_voice.window.confirm", return_value=True),
+        patch.object(w, "show_other", side_effect=lambda _, fn: fn()),
+        patch.object(desktop, "paste") as paste,
+    ):
+        for expected in ("First message.", "Second message."):
+            w.received(expected)
+            w.paste_back()
+            assert paste.call_args.args[1] == expected and not read(w.draft)
+        w.received("Retry")
+        paste.side_effect = RuntimeError("Focus changed")
+        try:
+            w.paste_back()
+        except RuntimeError:
+            pass
+        assert read(w.draft) == "Retry"
+        w.clear()
+    print("Successive pastes start fresh and failed paste preserves draft")
+
+    def show_settings():
+        for dlg in Gtk.Window.list_toplevels():
+            if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "Codi Voice settings":
+                pages = next(
+                    c for c in dlg.get_content_area().get_children() if isinstance(c, Gtk.Notebook)
+                )
+                pages.set_current_page(1)
+                assert dlg.get_size().height < Gdk.get_default_root_window().get_height()
+                dlg.response(Gtk.ResponseType.OK)
+                return False
+        return True
+
+    with patch("codi_voice.preferences.devices", return_value={"test": "Test device"}):
+        GLib.timeout_add(180, show_settings)
+        w.preferences()
+    assert w.options["output"] == "" and w.options["nemotron"]
+    print("Device preferences default and save passed")
     try:
         desktop.paste(target, "wrong target")
         raise AssertionError("paste accepted on changed focus")

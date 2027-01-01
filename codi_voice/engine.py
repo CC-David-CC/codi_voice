@@ -346,6 +346,7 @@ def _whisper(wav, stop, cpu, quick, output=None):
 class Speaker:
     def __init__(self):
         self.voice = None
+        self.device = ""
 
     def synthesize(self, text, dest):
         if self.voice is None:
@@ -364,7 +365,10 @@ class Speaker:
                 check(stop)
                 self.synthesize(fragment, out)
                 check(stop)
-                p = sp.Popen(["paplay", str(out)], stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+                args = ["paplay"]
+                if self.device:
+                    args.append("--device=" + self.device)
+                p = sp.Popen(args + [str(out)], stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
                 try:
                     while p.poll() is None:
                         stop.wait(0.08)

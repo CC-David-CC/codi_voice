@@ -4,7 +4,7 @@
 
 Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on the same computer.
 
-**Every microphone take is saved on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
+**By default, every microphone take stays on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
 
 ![Meeting transcript with two editable speakers and separate microphone and playback labels](docs/codi-voice.png)
 
@@ -26,17 +26,23 @@ Speech uses Whisper Small by default. Under **Settings**, select Whisper Base fo
 
 ## Record a meeting
 
+**Settings → Audio** lets you choose a microphone and output, including a connected headset. Use the same output as the call. With computer sound on, Codi shows a separate meter for each source. Check both meters before relying on the recording. A quiet room, a muted microphone and a long pause can all produce a silence warning.
+
 1. Get permission from everyone first. Plug in for long sessions and avoid suspending the computer. Before an important session, record a short test and listen to the quietest person from their actual seat.
-2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the default output, including other apps and notifications. Headphones help keep playback out of the microphone.
+2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the selected output, including other apps and notifications. Headphones help keep playback out of the microphone.
 3. Leave **Label speakers** on. Choose **Auto** or the number of people who will actually speak into the microphone. For a class of seven speakers, choose **7**. If you are alone on your end of a Teams call, choose **1**. Remote speakers on a separate computer track always use Auto. The number also applies to a WAV you open.
-4. Tap **Record meeting**, confirm and wait for **Listening**. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
-5. Review the words, names and overlapping speech. Choose **Make notes**, then **Save**. Editing the transcript clears generated notes so you can regenerate them. Saved text includes the current names. Codi never enrolls a voice or learns names across meetings.
+4. Tap **Record meeting**, confirm and wait for **Listening**. Use **Pause** to discard incoming audio until you resume. The microphone stream stays open. **Bookmark** saves the current playback position. The timer shows recorded time and the shorter of remaining storage or the four-hour limit. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
+5. Use **Find** or **Ctrl+F** to jump to a word, name or timestamp. Review the words, names and overlapping speech. Choose **Make notes**, then **Save**. Editing the transcript clears generated notes so you can regenerate them. Saved text includes the current names. Codi never enrolls a voice or learns names across meetings.
+
+[Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) estimates up to eight speakers per track. Codi tries Vulkan, then CPU. A single specified speaker bypasses clustering. Select 9–20 for larger groups. Codi uses pyannote and WeSpeaker when Nemotron is off, unavailable, or disagrees with an explicit speaker count. Use **Settings → General** to select CPU only or switch off Nemotron.
 
 Microphone and computer audio are separate sources. Speaker numbers start in order of appearance and stay separate between sources and appended recordings. For example, one microphone can carry all seven classroom voices. Codi flags some ambiguous passages as **Unlabeled**, **Overlap** or **Multiple speakers**. It can also assign a clear-looking label incorrectly. Distant voices, short interjections and simultaneous speech are especially difficult. A conference microphone near the group can improve the input.
 
 ### Find and replay recordings
 
-**Recordings** lists the time, mode, duration, tracks and size. Choose a track, then use **Play**, **Pause**, the seek bar or the ten-second jumps. **Transcribe in Meeting** appends the recording to the current transcript with the current speaker settings. **Open folder** opens the selected take in the file manager. **All files** opens the archive, where you can move or delete takes. **Clear** only clears the current workspace.
+**Settings → Recordings** sets retention separately for new meetings and other new takes. The default is indefinite. If you set a limit, Codi moves expired takes to Trash on the next app launch. This does not change the policy on earlier recordings. **Trash** asks before removing a selected take and all its tracks. Removing audio breaks the associated replay links.
+
+**Recordings** lists the time, mode, duration, tracks and size. Choose a track, then use **Play**, **Pause**, the seek bar or the ten-second jumps. The bookmark menu appears for recordings with saved positions. **Transcribe in Meeting** appends the recording to the current transcript with the current speaker settings. **Open folder** opens the selected take in the file manager. **All files** opens the archive, where you can move or delete takes. **Clear** only clears the current workspace.
 
 The default location is `~/.local/share/codi-voice/recordings/` under the user's data directory. Each take has a private dated folder containing `Microphone.wav` and, when requested, `Computer.wav`. File permissions restrict access to the user account. The audio is ordinary, unencrypted PCM. A clip imported with **Open WAV** stays in its original location. No new recording starts when you open the archive.
 
@@ -46,11 +52,11 @@ The default location is `~/.local/share/codi-voice/recordings/` under the user's
 | 3 hours | 346 MB | 692 MB |
 | 4 hours | 461 MB | 922 MB |
 
-Codi updates the playable WAV headers during capture about every two seconds. If transcription fails or is stopped, reopen the recording to try again. Interrupted writes can lose recent audio. Losing a device can cut its track short. Recording cannot continue during sleep, hibernation or power loss.
+Codi can recover interrupted WAVs it marked during recording. It never restarts the microphone during recovery. It checks each source for clipping, silence and stalls. If a device stops sending samples for five seconds, any working track continues. Codi updates the playable WAV headers during capture about every two seconds. If transcription fails or is stopped, reopen the recording to try again. Interrupted writes can lose recent audio. Losing a device can cut its track short. Recording cannot continue during sleep, hibernation or power loss.
 
 ## Install on Ubuntu
 
-Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 3.9 GiB plus caches and recordings. A working Vulkan loader is needed even when selecting CPU inference.
+Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 4.1 GiB plus caches and recordings. A working Vulkan loader is needed even when selecting CPU inference.
 
 Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 
@@ -64,9 +70,9 @@ python3 tools/setup.py
 ~/.local/bin/codi-voice --doctor
 ```
 
-Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
+Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper and [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
 
-To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
+To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 or 0.2 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
 
 ### Shortcuts
 
@@ -114,7 +120,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - Local speech, vision and notes run on this computer. The local model listens on a private Unix socket and sleeps after two minutes idle. Codi installs no login service.
 - Capture reads the visible rectangle of the foreground window. Overlays and notifications inside it can appear in the image. Keep sensitive material out of view. Review the image before sending. Leaving Screen clears its snapshot and conversation.
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
-- Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. It never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
+- Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. Codi never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
 - Text drafts and local answers live in memory. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
 

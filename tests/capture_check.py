@@ -10,16 +10,25 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from codi_voice import audio, engine
+from codi_voice import audio, engine, speakers
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=int, default=8)
     parser.add_argument("--fixture", type=Path)
+    parser.add_argument("--mic-only", action="store_true", help="Use only the simulated room microphone.")
+    parser.add_argument(
+        "--transcribe",
+        type=int,
+        metavar="COUNT",
+        help="Check the speech pipeline with this number of synthetic voices.",
+    )
     args = parser.parse_args()
     if not 6 <= args.seconds < audio.MEETING_LIMIT:
         parser.error("Test duration must be 6 seconds or longer and below the meeting limit.")
+    if args.transcribe is not None and not 1 <= args.transcribe <= audio.MAX_SPEAKERS:
+        parser.error("Select an expected speaker count between 1 and 20.")
     assert os.environ["PULSE_SERVER"].startswith("unix:/tmp/codi-audio.")
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     assert subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() == "qa_output"
@@ -34,10 +43,18 @@ def main():
         assert audio.level(data) > 0.01
         stop, done = threading.Event(), threading.Event()
         start = time.monotonic()
-        devices = {audio.MIC: "qa_input.monitor", audio.PLAYBACK: "qa_output.monitor"}
-        print("Started virtual two-track capture for", args.seconds, "seconds", flush=True)
+        devices = {audio.MIC: "qa_input.monitor"}
+        if not args.mic_only:
+            devices[audio.PLAYBACK] = "qa_output.monitor"
+        levels = dict.fromkeys(devices, 0.0)
+
+        def readings(_, peaks):
+            for key, peak in peaks.items():
+                levels[key] = max(levels[key], peak)
+
+        print("Started virtual capture for", args.seconds, "seconds on", list(devices), flush=True)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            recording = pool.submit(audio.capture, tmp, devices, done, stop, lambda *_: None, meeting=True)
+            recording = pool.submit(audio.capture, tmp, devices, done, stop, readings, meeting=True)
 
             def feed(sink):
                 args = [
@@ -60,7 +77,7 @@ def main():
                     finally:
                         engine.terminate(p)
 
-            feeds = [pool.submit(feed, name) for name in ("qa_input", "qa_output")]
+            feeds = [pool.submit(feed, name.removesuffix(".monitor")) for name in devices.values()]
             next_report = 5
             try:
                 while not recording.done():
@@ -89,6 +106,7 @@ def main():
                 except BrokenPipeError:
                     pass
         assert set(tracks) == set(devices)
+        assert all(value > 0.05 for value in levels.values())
         for key, path in tracks.items():
             with wave.open(str(path)) as f:
                 duration = f.getnframes() / f.getframerate()
@@ -99,7 +117,31 @@ def main():
                 for position in [0, duration / 2 - 2, duration - 5]:
                     f.setpos(max(0, int(position * f.getframerate())))
                     assert audio.level(audio.read_pcm(f, 5)) > 0.001
-        print("Two-track timed capture, ongoing checkpoints and playable WAVs passed", flush=True)
+        print("Timed capture, independent meters, checkpoints and playable WAVs passed", flush=True)
+        if args.transcribe is not None:
+            started = time.monotonic()
+            result = audio.recognize(
+                tracks,
+                stop,
+                lambda _: None,
+                meeting=True,
+                label_speakers=True,
+                speaker_count=args.transcribe,
+            )
+            people = speakers.people(result)
+            count = sum(p.source == audio.MIC for p in people.values())
+            print(
+                "Processed in",
+                round(time.monotonic() - started, 2),
+                "seconds.",
+                count,
+                "microphone labels.",
+                result.count("\n\n") + 1,
+                "lines.",
+                flush=True,
+            )
+            assert count == args.transcribe
+            assert all(f" · {key}]" in result for key in devices)
 
 
 if __name__ == "__main__":

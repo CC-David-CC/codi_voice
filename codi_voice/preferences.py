@@ -1,0 +1,141 @@
+"""Touch-friendly device and recording policy controls."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+from gi.repository import Gtk, Pango
+
+from . import archive, audio, paths
+from .ui_parts import add, column, dialog, label, pad, row
+
+
+def options():
+    defaults = {
+        "quick": False,
+        "cpu": False,
+        "say": True,
+        "chat_say": False,
+        "nemotron": True,
+        "microphone": "",
+        "output": "",
+        "meeting_days": 0,
+        "other_days": 0,
+    }
+    try:
+        saved = json.loads(paths.SETTINGS.read_text())
+        for key, default in defaults.items():
+            value = saved.get(key)
+            if type(value) is not type(default):
+                continue
+            if type(default) is int and value not in archive.RETENTION:
+                continue
+            if type(default) is str and (len(value) > 512 or not all(c.isprintable() for c in value)):
+                continue
+            defaults[key] = value
+    except OSError, ValueError, AttributeError:
+        pass
+    return defaults
+
+
+def devices(kind):
+    try:
+        return audio.device_choices(kind)
+    except OSError, ValueError, subprocess.SubprocessError, TypeError, KeyError:
+        return {}
+
+
+def explain(body, text):
+    note = add(body, label(text, "meta", wrap=True))
+    note.set_max_width_chars(52)
+    return note
+
+
+def choice(body, title, choices, current):
+    line = add(body, row(12))
+    add(line, label(title))
+    items = add(line, Gtk.ComboBoxText(), True)
+    items.get_accessible().set_name(title)
+    for key, value in choices.items():
+        items.append(str(key), value)
+    for cell in items.get_cells():
+        cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+        cell.set_property("max-width-chars", 35)
+    items.set_active_id(str(current))
+    return items
+
+
+def settings(owner):
+    dlg, body, _ = dialog(
+        owner, "Codi Voice settings", "Save settings", width=810, height=510 if owner.compact else 620
+    )
+    if owner.compact:
+        dlg.get_style_context().add_class("compact")
+    tabs = add(body, Gtk.Notebook(), True)
+
+    def page(name):
+        content = pad(column(12), 16)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(content)
+        tabs.append_page(scroll, label(name))
+        return content
+
+    speech = page("General")
+    options = owner.options
+    fields = {}
+    for key, text in (
+        ("quick", "Faster dictation with Whisper Base"),
+        ("nemotron", "Use Nemotron for up to 8 speakers"),
+        ("cpu", "Use CPU only for local models"),
+        ("say", "Read Talk replies aloud"),
+        ("chat_say", "Read my new chat replies aloud while I’m here"),
+    ):
+        field = add(speech, Gtk.CheckButton(label=text))
+        field.set_active(options[key])
+        fields[key] = field.get_active
+    explain(
+        speech,
+        "Whisper transcribes English. Qwen runs locally. For more than 8 speakers, select the count in Meeting. Codi then uses WeSpeaker, which is also available when Nemotron is off.",
+    )
+    sound = page("Audio")
+    for kind, key, title in (("sources", "microphone", "Microphone"), ("sinks", "output", "Output")):
+        current = options[key]
+        available = {"@default": "System default", **devices(kind)}
+        if current and current not in available:
+            available[current] = "Unavailable · " + current
+        field = choice(sound, title, available, current or "@default")
+        fields[key] = lambda field=field: (
+            "" if field.get_active_id() == "@default" else field.get_active_id()
+        )
+    explain(
+        sound,
+        "Output selects the speakers or headset for Codi. Include computer sound records everything playing on that output. In Teams, choose the same device. Reopen Settings to refresh the device list.",
+    )
+    storage = page("Recordings")
+    explain(
+        storage,
+        "All five modes save audio locally, including stopped takes and unsent messages. Files are unencrypted. Choose how long to keep new recordings.",
+    )
+    for key, title in (("meeting_days", "Meetings"), ("other_days", "Other modes")):
+        field = choice(storage, title, archive.RETENTION, options[key])
+        fields[key] = lambda field=field: int(field.get_active_id())
+    explain(
+        storage,
+        "After the chosen period Codi moves expired recordings to Trash the next time it opens. Earlier recordings keep their original policy. Removing meeting audio stops replay of its evidence. Text stays in the project.",
+    )
+    dlg.show_all()
+    try:
+        if dlg.run() == Gtk.ResponseType.OK:
+            new = {**options, **{key: value() for key, value in fields.items()}}
+            try:
+                paths.write_private(paths.SETTINGS, json.dumps(new) + "\n")
+            except OSError:
+                owner.info("Could not save settings on this device.")
+                return
+            owner.options = new
+            owner.speaker.device = new["output"]
+            owner.info("Saved settings on this device.")
+    finally:
+        dlg.destroy()

@@ -129,6 +129,20 @@ HEADER = re.compile(
     re.MULTILINE,
 )
 
+# A source may also have timestamps when speaker labeling was disabled.
+TIMED = re.compile(
+    r"^\[(?P<time>[0-9]{2,3}:[0-5][0-9](?::[0-5][0-9])?) · "
+    r"(?:[^\]\r\n]{1,90} · )?(?P<source>Microphone|Computer|Recording)\]",
+    re.MULTILINE,
+)
+
+
+def seconds(when):
+    offset = 0
+    for part in when.split(":"):
+        offset = offset * 60 + int(part)
+    return offset
+
 
 @dataclass(frozen=True)
 class Person:

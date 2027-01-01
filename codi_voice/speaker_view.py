@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
+from pathlib import Path
+
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 from . import audio, speakers
@@ -14,37 +17,90 @@ class SpeakerNames:
         self.view = window.draft
         self.pending = None
         self.sources = {}
+        self.marks = {}
+        self.saved = []
         buf = self.view.get_buffer()
         self.tag = buf.create_tag(
             "speaker-link", foreground="#126049", weight=Pango.Weight.BOLD, underline=Pango.Underline.SINGLE
         )
         self.time_tag = buf.create_tag("time-link", foreground="#325d78", underline=Pango.Underline.SINGLE)
         buf.connect("changed", self.schedule)
+        buf.connect("delete-range", self.deleting)
         self.view.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.view.connect("button-release-event", self.tap)
 
-    @staticmethod
-    def key(match):
-        return (int(match["number"] or 0), match["source"], match["time"])
+    def deleting(self, buf, start, end):
+        # A mark whose bracket is deleted must not move to the next utterance.
+        for uid, mark in list(self.marks.items()):
+            if buf.get_iter_at_mark(mark).in_range(start, end):
+                buf.delete_mark(mark)
+                self.marks.pop(uid)
+                self.sources.pop(uid)
 
-    def register(self, text, tracks):
-        # Links exist only for recordings that Codi just transcribed. Text
-        # pasted into the editor can never give the app a file to open.
-        for m in speakers.HEADER.finditer(text):
-            if m["source"] in tracks:
-                self.sources[self.key(m)] = tracks[m["source"]]
+    def bindings(self):
+        buf = self.view.get_buffer()
+        return {buf.get_iter_at_mark(mark).get_offset(): uid for uid, mark in self.marks.items()}
 
-    def preview(self, key):
-        path = self.sources.get(key)
-        if not path or self.owner.busy or self.owner.closing or self.owner.mode != "Meeting":
+    def snapshot(self):
+        return [dict(self.sources[uid], offset=offset) for offset, uid in self.bindings().items()]
+
+    def restore(self, entries):
+        buf = self.view.get_buffer()
+        for mark in self.marks.values():
+            buf.delete_mark(mark)
+        self.sources.clear()
+        self.marks.clear()
+        for item in entries:
+            if 0 <= item["offset"] < buf.get_char_count():
+                self.bind(item)
+
+    def bind(self, item):
+        buf = self.view.get_buffer()
+        uid = item["id"]
+        self.sources[uid] = item
+        self.marks[uid] = buf.create_mark(None, buf.get_iter_at_offset(item["offset"]), False)
+
+    def append(self, text, tracks, *, entries=None):
+        buf = self.view.get_buffer()
+        if buf.get_char_count():
+            buf.insert(buf.get_end_iter(), "\n\n")
+        offset = buf.get_char_count()
+        buf.insert(buf.get_end_iter(), text)
+        if entries is None:
+            entries = [
+                {
+                    "id": uuid.uuid4().hex,
+                    "source": m["source"],
+                    "time": m["time"],
+                    "path": str(tracks[m["source"]]),
+                    "offset": m.start(),
+                }
+                for m in speakers.TIMED.finditer(text)
+                if m["source"] in tracks
+            ]
+        for item in entries:
+            self.bind(dict(item, offset=offset + item["offset"]))
+        buf.place_cursor(buf.get_end_iter())
+        self.view.scroll_to_mark(buf.get_insert(), 0, True, 0, 1)
+
+    def linked(self, match, keys):
+        if (uid := keys.get(match.start())) is not None:
+            source = self.sources[uid]
+            if (source["time"], source["source"]) == (match["time"], match["source"]):
+                return uid
+        return None
+
+    def preview(self, uid):
+        item = self.sources.get(uid)
+        if not item or self.owner.busy or self.owner.closing or self.owner.mode != "Meeting":
             return False
-        _, source, when = key
-        offset = 0
-        for t in when.split(":"):
-            offset = offset * 60 + int(t)
+        source, when, path = item["source"], item["time"], Path(item["path"])
+        offset = speakers.seconds(when)
         self.owner.run_job(
             f"Playing eight seconds from {source} at {when}.",
-            lambda stop, _: audio.play(path, offset, stop, lambda _: None, seconds=8),
+            lambda stop, _: audio.play(
+                path, offset, stop, lambda _: None, seconds=8, device=self.owner.options["output"]
+            ),
             lambda _: self.owner.info("Finished playing the recording excerpt."),
         )
         return False
@@ -63,10 +119,13 @@ class SpeakerNames:
         buf = self.view.get_buffer()
         buf.remove_tag(self.tag, *buf.get_bounds())
         buf.remove_tag(self.time_tag, *buf.get_bounds())
-        for m in speakers.HEADER.finditer(read(self.view)):
+        text = read(self.view)
+        for m in speakers.HEADER.finditer(text):
             start, end = m.span("label")
             buf.apply_tag(self.tag, buf.get_iter_at_offset(start), buf.get_iter_at_offset(end))
-            if self.key(m) in self.sources:
+        keys = self.bindings()
+        for m in speakers.TIMED.finditer(text):
+            if self.linked(m, keys):
                 start, end = m.span("time")
                 buf.apply_tag(self.time_tag, buf.get_iter_at_offset(start), buf.get_iter_at_offset(end))
         return False
@@ -85,12 +144,16 @@ class SpeakerNames:
         start = buf.get_iter_at_line(pos.get_line())
         end = start.copy()
         end.forward_to_line_end()
-        match = speakers.HEADER.match(buf.get_text(start, end, True))
+        line = buf.get_text(start, end, True)
+        match = speakers.HEADER.match(line)
         if match and match.start("label") <= pos.get_line_offset() < match.end("label"):
             # Allow GtkTextView to finish its click before moving focus to a dialog.
             GLib.idle_add(self.edit, start.get_offset())
-        elif match and match.start("time") <= pos.get_line_offset() < match.end("time"):
-            GLib.idle_add(self.preview, self.key(match))
+        elif (timed := speakers.TIMED.match(line)) and timed.start(
+            "time"
+        ) <= pos.get_line_offset() < timed.end("time"):
+            keys = self.bindings()
+            GLib.idle_add(self.preview, self.linked(timed, {0: keys.get(start.get_offset())}))
         return False
 
     def edit(self, offset=None):
@@ -123,11 +186,18 @@ class SpeakerNames:
             turn = add(assignment, Gtk.ComboBoxText(), True)
             turn.get_accessible().set_name("Reassign this line")
             turn.append("0", "Unclear" if selected else match["label"])
-            current = self.sources.get(self.key(match))
+            keys = self.bindings()
+            current = self.sources.get(self.linked(match, keys), {}).get("path")
+            origins = {}
+            for m in speakers.HEADER.finditer(original):
+                if m["number"]:
+                    origins.setdefault(
+                        int(m["number"]), self.sources.get(self.linked(m, keys), {}).get("path")
+                    )
             for number, person in group.items():
                 if person.source != match["source"]:
                     continue
-                origin = self.sources.get((number, person.source, person.time))
+                origin = origins.get(number)
                 if origin and current and origin != current and number != selected:
                     continue
                 display = f"Speaker {number}"
@@ -184,11 +254,16 @@ class SpeakerNames:
                     error.show()
                     continue
                 if revised != original:
-                    if change and current:
-                        self.sources[new_number, match["source"], match["time"]] = current
                     buf = self.view.get_buffer()
                     line = buf.get_iter_at_mark(buf.get_insert()).get_line()
+                    links = [
+                        (buf.get_iter_at_offset(item["offset"]).get_line(), item)
+                        for item in self.snapshot()
+                    ]
                     put(self.view, revised)
+                    self.restore(
+                        [dict(item, offset=buf.get_iter_at_line(n).get_offset()) for n, item in links]
+                    )
                     where = buf.get_iter_at_line(line)
                     buf.place_cursor(where)
                     self.view.scroll_to_mark(buf.get_insert(), 0.05, True, 0, 0.4)

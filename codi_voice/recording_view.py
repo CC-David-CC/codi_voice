@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 import wave
 
 from gi.repository import Gio, GLib, Gtk, Pango
 
-from . import audio, engine, paths
-from .ui_parts import add, button, column, dialog, label, pad, row, style_button
+from . import archive, audio, engine, paths
+from .ui_parts import add, button, column, confirm, dialog, label, pad, row, style_button
 
 
 def _description(tracks):
@@ -47,6 +48,10 @@ class Player(Gtk.Box):
         self.position = add(self, label("00:00", "meta"))
         self.forward = add(self, button("+10", lambda: self.skip(10)))
         self.forward.set_tooltip_text("Forward ten seconds")
+        self.marks = add(self, Gtk.MenuButton())
+        self.marks.add(Gtk.Image.new_from_icon_name("bookmark-new-symbolic", Gtk.IconSize.BUTTON))
+        self.marks.set_tooltip_text("Jump to a bookmark")
+        self.marks.get_accessible().set_name("Jump to a bookmark")
         for widget in self.get_children():
             widget.show_all()
 
@@ -57,7 +62,24 @@ class Player(Gtk.Box):
         self.session = item
         self.source.remove_all()
         self.set_visible(item is not None)
+        self.marks.set_visible(False)
         if item:
+            menu = Gtk.Menu()
+            try:
+                f = item.directory / "bookmarks.json"
+                stamps = json.loads(f.read_text()) if not f.is_symlink() else []
+                for number, at in enumerate(stamps, 1):
+                    if not isinstance(at, (int, float)) or not 0 <= at <= audio.MAX_DURATION:
+                        continue
+                    jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
+                    jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
+                    menu.append(jump)
+            except OSError, ValueError, TypeError:
+                pass
+            if menu.get_children():
+                menu.show_all()
+                self.marks.set_popup(menu)
+                self.marks.set_visible(True)
             for name in item.lengths:
                 self.source.append_text(name)
             self.source.set_sensitive(len(item.lengths) > 1)
@@ -130,7 +152,7 @@ class Player(Gtk.Box):
 
         def run():
             try:
-                audio.play(path, offset, token, lambda t: GLib.idle_add(event, t))
+                audio.play(path, offset, token, lambda t: GLib.idle_add(event, t), device=self.device)
             except engine.Cancelled:
                 return
             except (RuntimeError, ValueError, OSError) as exc:
@@ -164,7 +186,7 @@ def recordings(owner):
         body,
         label(
             "All five modes save audio here, even if you stop or never send a message. "
-            "Listen here or open a folder to delete files. Transcription appends text to Meeting.",
+            "Choose retention for new audio in Settings. Transcription appends text to Meeting.",
             "meta",
             wrap=True,
         ),
@@ -178,6 +200,7 @@ def recordings(owner):
     listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
     scroller.add(listing)
     player = add(body, Player())
+    player.device = owner.options["output"]
     foot = add(body, row(8))
     shown = add(foot, label("", "meta"), True)
     shown.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
@@ -205,10 +228,33 @@ def recordings(owner):
         if directory:
             open_location(directory)
 
+    def remove():
+        item = listing.get_selected_row()
+        if item is None:
+            return
+        player.stop()
+        if not confirm(
+            dlg,
+            "Move recording to Trash?",
+            f"Remove all audio tracks from {item.directory.name}? Linked timestamps will no longer play.",
+            "Move to Trash",
+            risk=True,
+        ):
+            return
+        try:
+            archive.trash(item.directory)
+        except ValueError, OSError, GLib.Error:
+            problem.set_text("Could not move the recording to Trash. Open the folder to review it.")
+            problem.show()
+            return
+        listing.remove(item)
+        load_more()
+
     def changed(*_):
         active = selected() is not None
         transcribe.set_sensitive(active)
         folder.set_sensitive(active)
+        delete.set_sensitive(active)
         player.select(listing.get_selected_row())
 
     position = 0
@@ -235,6 +281,11 @@ def recordings(owner):
             meta = add(box, column(5), True)
             when, _, mode = directory.name.partition(" - ")
             stamp = when[:10] + "   " + when[11:].replace(".", ":")
+            state = archive.metadata(directory)
+            if state.get("status") in ("recovered", "interrupted"):
+                info += " · " + state["status"].capitalize()
+            if state.get("days"):
+                info += f" · {state['days']} day retention"
             title = add(meta, label(f"{mode}    {stamp}", "recorded"))
             title.set_ellipsize(Pango.EllipsizeMode.END)
             add(meta, label(info, "meta"))
@@ -255,6 +306,7 @@ def recordings(owner):
     more = add(foot, button("More", load_more, "go-down-symbolic"))
     more.set_no_show_all(True)
     folder = add(foot, button("Open folder", show_folder, "folder-open-symbolic"))
+    delete = add(foot, button("Trash", remove, "user-trash-symbolic"))
     add(foot, button("All files", lambda: open_location(root)))
     listing.connect("row-selected", changed)
     dlg.show_all()

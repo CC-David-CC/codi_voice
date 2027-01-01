@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import resource
 import subprocess
@@ -11,12 +12,81 @@ import wave
 from pathlib import Path
 
 from . import paths
-from .engine import check, terminate
+from .engine import check, native_env, terminate
+
+NEMOTRON_LIMIT = 8
 
 
-def detect(source, stop, progress, count=0):
+def _nemotron(source, stop, device):
+    """Carry the speaker cache through the file, including meetings longer than full attention supports."""
+    try:
+        with Path(source).open("rb") as wav:
+            proc = subprocess.Popen(
+                [
+                    paths.NEMO,
+                    "diarize",
+                    "/proc/self/fd/0",
+                    "--model",
+                    paths.NEMOTRON,
+                    "--device",
+                    device,
+                    "--preset",
+                    "v3-offline",
+                    "--format",
+                    "json",
+                ],
+                stdin=wav,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=native_env(paths.NEMO),
+            )
+            try:
+                while True:
+                    check(stop)
+                    try:
+                        output = proc.communicate(timeout=0.25)[0]
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                terminate(proc)
+        check(stop)
+        if proc.returncode:
+            return None
+        turns = []
+        for segment in json.loads(output)["segments"]:
+            a, b, speaker = float(segment["start"]), float(segment["end"]), int(segment["speaker"])
+            if not (0 <= a < b and math.isfinite(b) and 1 <= speaker <= NEMOTRON_LIMIT):
+                return None
+            turns.append((a, b, speaker - 1))
+        return sorted(turns)
+    except OSError, ValueError, KeyError, TypeError, OverflowError:
+        return None
+
+
+def detect(source, stop, progress, count=0, *, cpu=False, nemotron=True, status=None):
     """A failed or absent native model must never discard a recording's words."""
     check(stop)
+    if nemotron and 0 <= count <= NEMOTRON_LIMIT and paths.NEMO.is_file() and paths.NEMOTRON.is_file():
+        for device in ("cpu",) if cpu else ("vulkan", "cpu"):
+            check(stop)
+            if status:
+                status("Nemotron · GPU" if device == "vulkan" else "Nemotron · CPU")
+            turns = _nemotron(source, stop, device)
+            if turns is None:
+                continue
+            # Nemotron estimates the count. Honor a user's explicit correction
+            # with the clustering backend when the estimate disagrees.
+            if turns and (not count or len({k for _, _, k in turns}) == count):
+                return turns
+            break
+    check(stop)
+    if status:
+        status("WeSpeaker · CPU")
+    return _cluster(source, stop, progress, count)
+
+
+def _cluster(source, stop, progress, count):
     if not all(p.is_file() for p in (paths.SEGMENTATION, paths.EMBEDDING)):
         return []
     try:

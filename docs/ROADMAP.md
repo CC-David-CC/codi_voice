@@ -10,24 +10,25 @@ A meeting is useful even if the transcription fails. Keep both sources playable 
 
 - [x] Keep all five microphone modes by default, including stopped takes and unsent drafts. Keep the microphone off until the user initiates capture.
 - [x] Record in-person meetings on the room microphone. For online and hybrid meetings, optionally capture computer output in a separate WAV.
-- [ ] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
-- [ ] Add pause, resume, persistent bookmarks and remaining time based on storage.
+- [x] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
+- [x] Add pause, resume, persistent bookmarks and remaining time based on storage.
 - [ ] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
-- [ ] Add retention and deletion controls. Preserve existing files when the policy changes. Explain that local WAVs are unencrypted.
+- [x] Add retention and deletion controls. Preserve existing files when the policy changes. Explain that local WAVs are unencrypted.
 
 ## P1 · Meeting projects and evidence
 
 A reviewer should be able to tap an action item, hear the conversation that supports it, correct a speaker and return tomorrow to the same project.
 
 - [x] Separate speakers locally, edit names, reassign one line and replay a timestamp.
-- [ ] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
+- [x] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
 - [ ] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
 - [ ] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
 - [ ] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
 
 ## P2 · Dictation
 
-- [ ] Start fresh after a successful paste. Preserve the draft if the user cancels or the target changes. Provide reviewed undo.
+- [x] Start fresh after a successful paste shortcut. Preserve the draft if the user cancels or the target changes.
+- [ ] Provide reviewed undo.
 - [ ] Offer global push-to-talk, partial transcripts, punctuation, formatting and spoken corrections.
 - [ ] Apply personal and project vocabularies to recognition. Support technical names, filenames, code, numbers and web addresses. Offer terms that are repeatedly corrected for review.
 
@@ -48,4 +49,4 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 Test the same audio across candidates and processors. Measure transcription errors, speaker attribution, missed overlap, processing time and memory separately. Compare matched room microphones and headsets as well as controlled noise, low levels, clipping, distance and simultaneous voices. Keep synthetic scores separate from human speech. A model's speed on a server GPU does not establish its speed on a handheld.
 
-The intended speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. Compare Whisper, Parakeet TDT and streaming Nemotron ASR before changing transcription defaults. Keep microphone recordings on the device throughout this evaluation.
+The speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. Compare Whisper, Parakeet TDT and streaming Nemotron ASR before changing transcription defaults. Keep microphone recordings on the device throughout this evaluation.

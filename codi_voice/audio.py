@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+import json
 import os
 import selectors
 import shutil
@@ -15,7 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import diarize, paths, speakers
+from . import archive, diarize, paths, speakers
+from .capture_state import RESERVE, Controls
 from .engine import check, terminate, transcribe
 from .speakers import stamp
 
@@ -28,7 +30,7 @@ MIC = "Microphone"
 PLAYBACK = "Computer"
 
 
-def new_recording(mode):
+def new_recording(mode, days=0):
     """Reserve a private directory even for stopped, silent and unsent takes."""
     if mode not in {"Meeting", "Talk", "Screen", "Dictate", "Chats"}:
         raise ValueError("Unknown recording mode.")
@@ -38,6 +40,7 @@ def new_recording(mode):
         path = root / (base if n == 0 else f"{base} ({n + 1})")
         try:
             path.mkdir(mode=0o700)
+            archive.initialize(path, mode, days)
             return path
         except FileExistsError:
             continue
@@ -48,14 +51,14 @@ def recording_tracks(directory):
     if directory.parent != paths.RECORDINGS or directory.is_symlink() or not directory.is_dir():
         return {}
     tracks = {}
-    for name in (MIC, PLAYBACK):
+    for name in (MIC, PLAYBACK, "Recording"):
         wav = directory / (name + ".wav")
         if not wav.is_symlink() and wav.is_file() and wav.stat().st_size > 44:
             tracks[name] = wav
     return tracks
 
 
-def play(path, start, stop, progress, *, seconds=None):
+def play(path, start, stop, progress, *, seconds=None, device=""):
     """Seek in a WAV, streaming bounded PCM blocks to the selected local output."""
     check(stop)
     try:
@@ -80,6 +83,8 @@ def play(path, start, stop, progress, *, seconds=None):
                 "--client-name=Codi Voice",
                 "--stream-name=Recording",
             ]
+            if device:
+                cmd.append("--device=" + device)
             out = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL, bufsize=0)
             try:
                 fd = out.stdin.fileno()
@@ -144,17 +149,36 @@ class VoiceGate:
         return self.voiced > 0.18 and elapsed - self.heard > 1.35 or elapsed > 50
 
 
-def inputs(system_audio):
-    devices = {MIC: "@DEFAULT_SOURCE@"}
+def device_choices(kind):
+    """Return the PulseAudio device names. A sink monitor is never an input choice."""
+    if kind not in ("sources", "sinks"):
+        raise ValueError("Unknown device type.")
+    data = sp.check_output(["pactl", "-f", "json", "list", kind], text=True, timeout=4)
+    result = {}
+    for item in json.loads(data):
+        name = item.get("name", "")
+        if name and not name.endswith(".monitor"):
+            result[name] = item.get("description") or name
+    return result
+
+
+def inputs(system_audio, microphone="", output=""):
+    devices = {MIC: microphone or "@DEFAULT_SOURCE@"}
+    if microphone and microphone not in device_choices("sources"):
+        raise RuntimeError("Selected microphone is unavailable. Reconnect it or change Settings.")
     if system_audio:
-        sink = sp.check_output(["pactl", "get-default-sink"], text=True, timeout=4).strip()
+        if output and output not in device_choices("sinks"):
+            raise RuntimeError("Selected audio output is unavailable. Reconnect it or change Settings.")
+        sink = output or sp.check_output(["pactl", "get-default-sink"], text=True, timeout=4).strip()
         if not sink:
             raise RuntimeError("Select an audio output before including computer sound.")
         devices[PLAYBACK] = sink + ".monitor"
     return devices
 
 
-def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=False, notify=None):
+def capture(
+    folder, devices, finish, stop, meter, *, hands_free=False, meeting=False, notify=None, controls=None
+):
     """The UI explicitly arms each capture. Keep audio separate from speakers."""
     if hands_free and meeting:
         raise ValueError("Hands-free listening is only available in Talk.")
@@ -163,10 +187,14 @@ def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=F
     gate = VoiceGate()
     limit = MEETING_LIMIT if meeting else 180
     flush_at = 2.0
-    if shutil.disk_usage(folder).free < 64 * 1024**2:
+    controls = controls or Controls()
+    controls.prepare(Path(folder), devices)
+    free = shutil.disk_usage(folder).free
+    if free < RESERVE:
         raise RuntimeError("Free some disk space before recording. Your older audio is in Recordings.")
     start = time.monotonic()
     with ExitStack() as stack:
+        stack.enter_context(archive.capturing(folder))
         multiplexer = stack.enter_context(selectors.DefaultSelector())
         for label, device in devices.items():
             check(stop)
@@ -202,26 +230,38 @@ def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=F
 
         alive = set(channels)
 
-        def lost(label):
+        def lost(label, reason="disconnected"):
             proc, writer, _ = channels[label]
             multiplexer.unregister(proc.stdout)
             alive.remove(label)
             if not alive:
-                raise RuntimeError(f"{label} is unavailable. Check the selected audio devices.")
+                raise RuntimeError(f"{label} is unavailable ({reason}). Check the selected audio devices.")
             # A disconnected headset should not discard a working second track
             # or silently switch recording to another device.
             if not writer.getnframes():
                 streams.pop(label)
             terminate(proc)
             if notify:
-                notify(f"{label} stopped early. Check both tracks in Recordings.")
+                notify(f"{label} {reason}. Check both tracks in Recordings.")
 
         last = 0.0
-        peak = 0.0
+        peaks = {}
+        paused_at = None
+        paused_time = 0.0
+        tails = dict.fromkeys(devices, b"")
         while not finish.is_set():
             check(stop)
             elapsed = time.monotonic() - start
-            if elapsed >= limit:
+            paused = meeting and controls.paused.is_set()
+            if paused and paused_at is None:
+                paused_at = elapsed
+                peaks.clear()
+            if not paused and paused_at is not None:
+                paused_time += elapsed - paused_at
+                paused_at = None
+                for health in controls.health.values():
+                    health.last_sound = elapsed
+            if (elapsed if paused_at is None else paused_at) - paused_time >= limit:
                 if notify:
                     notify("Recording reached the time limit. Audio saved.")
                 break
@@ -233,7 +273,8 @@ def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=F
                     stream.flush()
                     os.fdatasync(stream.fileno())
                 flush_at = elapsed + 2.0
-                if shutil.disk_usage(folder).free < 64 * 1024**2:
+                free = shutil.disk_usage(folder).free
+                if free < RESERVE:
                     if notify:
                         notify("Low disk space. Recording ended early. Audio saved.")
                     break
@@ -244,20 +285,34 @@ def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=F
                 if not block:
                     lost(label)
                     continue
+                if paused or (meeting and controls.paused.is_set()):
+                    controls.health[label].last_data = elapsed
+                    tails[label] = b""
+                    continue
+                block = tails[label] + block
+                end = len(block) & ~1
+                tails[label], block = block[end:], block[:end]
+                if not block:
+                    continue
                 output.writeframesraw(block)
                 rms = level(block)
-                peak = max(peak, rms)
+                controls.health[label].sample(elapsed, rms, block)
+                peaks[label] = max(peaks.get(label, 0.0), rms)
                 if hands_free and gate.done(elapsed, rms, len(block) / (2 * RATE)):
                     finish.set()
+            for name in tuple(alive):
+                if controls.health[name].stalled(elapsed):
+                    lost(name, "stalled")
             if elapsed - last > 0.12 and all(channels[name][1].getnframes() for name in alive):
-                meter(stamp(elapsed), min(1.0, peak * 9))
-                last, peak = elapsed, 0.0
+                controls.update(
+                    elapsed, alive, [ch[1].getnframes() for ch in channels.values()], limit, free, RATE
+                )
+                # Silence on one device must stay visible even if the other is loud.
+                meter(stamp(controls.position), {k: min(1.0, peaks.get(k, 0.0) * 9) for k in alive})
+                last = elapsed
+                peaks.clear()
             if hands_free and gate.voiced < 0.18 and elapsed > 14:
                 raise ValueError("No voice detected. Listening stopped.")
-            if elapsed > 5:
-                for name in tuple(alive):
-                    if channels[name][1].getnframes() == 0:
-                        lost(name)
         check(stop)
     return streams
 
@@ -347,6 +402,7 @@ def recognize(
     label_speakers=False,
     first_speaker=1,
     speaker_count=0,
+    nemotron=True,
 ):
     lines = []
     labeled = meeting and label_speakers
@@ -377,6 +433,9 @@ def recognize(
                     stop,
                     lambda pct, src=label: progress(f"Finding speakers · {src} · {pct}%"),
                     count=count,
+                    cpu=cpu,
+                    nemotron=nemotron,
+                    status=lambda engine, src=label: progress(f"Finding speakers · {src} · {engine}"),
                 )
         streams = [_clips(label, f, turns.get(label), stop) for label, f in files.items()]
         for at, label, raw in heapq.merge(*streams, key=lambda item: item[0]):

@@ -1,5 +1,20 @@
 [
   [
+    "Nemotron-3-Diarization.q8_0.gguf",
+    "08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1",
+    "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/Nemotron-3-Diarization.q8_0.gguf"
+  ],
+  [
+    "nemo-src.tar.gz",
+    "5dda809189cad691b56b3a8f01fb32a66e04571c07e2d2607c233254bd3d675f",
+    "https://codeload.github.com/NVIDIA/NeMo-Speech.cpp/tar.gz/0ebf18b708e45a699177cb90814f81217eb0e598"
+  ],
+  [
+    "nemo-llama-src.tar.gz",
+    "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c",
+    "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/171527522610996f5f0acf12334e185156ca8f44"
+  ],
+  [
     "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
     "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
