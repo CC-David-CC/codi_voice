@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
 
-from . import paths, policy
+from . import config, paths, policy
 
 LIMIT = 12
 MAX_BYTES = 1024 * 1024
@@ -21,16 +19,7 @@ class Memory:
         if not self.active:
             return
         try:
-            with os.fdopen(os.open(self.file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
-                info = os.fstat(src.fileno())
-                if (
-                    not stat.S_ISREG(info.st_mode)
-                    or info.st_uid != os.getuid()
-                    or info.st_mode & 0o077
-                    or info.st_size > MAX_BYTES
-                ):
-                    raise ValueError
-                rows = json.loads(src.read(MAX_BYTES + 1))
+            rows = config.parse(config.read(self.file, MAX_BYTES, private=True))
             if (
                 not isinstance(rows, list)
                 or len(rows) > LIMIT

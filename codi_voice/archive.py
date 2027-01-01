@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths, policy
+from . import config, paths, policy
 
 RETENTION = {0: "Until I delete it", 1: "1 day", 7: "7 days", 30: "30 days", 90: "90 days", 365: "1 year"}
 FILES = {
@@ -36,28 +36,8 @@ def safe(folder):
     )
 
 
-def _unique(fields):
-    data = dict(fields)
-    if len(data) != len(fields):
-        raise ValueError("Duplicate recording metadata.")
-    return data
-
-
 def read_metadata(file, limit=16384):
-    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW
-    with os.fdopen(os.open(file, flags), "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_nlink != 1
-            or info.st_uid != os.getuid()
-            or info.st_size > limit
-        ):
-            raise ValueError("Check recording metadata ownership, type or size.")
-        data = stream.read(limit + 1)
-        if len(data) != info.st_size:
-            raise ValueError("Recording metadata changed.")
-        return json.loads(data, object_pairs_hook=_unique)
+    return config.parse(config.read(file, limit))
 
 
 def metadata(folder):

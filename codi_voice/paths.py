@@ -44,6 +44,8 @@ def private(path: Path) -> Path:
         raise RuntimeError(f"Choose a private folder for {path.name}")
     if path.stat().st_mode & 0o077:
         path.chmod(0o700)
+    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+        raise PermissionError("A private app folder is inaccessible.")
     return path
 
 
@@ -61,12 +63,12 @@ def sync_directory(path: Path) -> None:
         os.close(fd)
 
 
-def write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str | bytes) -> None:
     """Atomic replace with a private, newly allocated file."""
     fd, name = mkstemp(dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode("utf-8") if isinstance(text, str) else text)
             f.flush()
             os.fsync(f.fileno())
         os.replace(name, path)

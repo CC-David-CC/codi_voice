@@ -15,7 +15,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from . import paths, policy, remote_session
+from . import config, paths, policy, remote_session
 from .engine import check, terminate
 from .workspace import Scope, directory
 
@@ -127,10 +127,15 @@ class Machines:
         )
         if not policy.current.providers:
             return
-        if not self.path.exists():
+        self.document = config.Document(self.path, 4 * 1024**2)
+        if self.document.raw is None and not self.document.blocked:
             return
         try:
-            obj = json.loads(self.path.read_text())
+            obj = self.document.load()
+            if not isinstance(obj["machines"], list):
+                raise ValueError()
+            seen = set()
+            names = set()
             for data in obj["machines"]:
                 name = data["name"]
                 alias = data["alias"]
@@ -144,11 +149,16 @@ class Machines:
                     raise ValueError()
                 choice = Scope(home + "/Projects", tuple(scope["extra"]), scope["selected"])
                 m = Machine(name, alias, home, choice) if alias else replace(local, scope=choice)
+                if m.key in seen or m.name.casefold() in names:
+                    raise ValueError()
+                seen.add(m.key)
+                names.add(m.name.casefold())
                 self.known[m.key] = m
             if obj["active"] not in self.known:
                 raise ValueError()
             self.active = obj["active"]
-        except ValueError, TypeError, AttributeError, KeyError, OSError:
+        except ValueError, TypeError, AttributeError, KeyError, OSError, RecursionError:
+            self.document.repair = True
             self.known = {"local": local}
             self.active = "local"
             self.error = True
@@ -158,6 +168,8 @@ class Machines:
         return self.known[self.active]
 
     def save(self, machine=None, remove=None):
+        if not policy.current.providers:
+            raise PermissionError("Assistant servers are disabled.")
         new = self.known.copy()
         if remove and remove != "local":
             new.pop(remove, None)
@@ -169,12 +181,7 @@ class Machines:
             new[machine.key] = machine
         current = machine.key if machine else (self.active if self.active in new else "local")
         value = {"machines": [asdict(v) for v in new.values()], "active": current}
-        if self.error:
-            paths.write_private(
-                self.path.with_name(f"servers-unreadable-{secrets.token_hex(6)}.json"),
-                self.path.read_bytes().decode(errors="replace"),
-            )
-        paths.write_private(self.path, json.dumps(value, indent=2) + "\n")
+        self.document.save(value, indent=2)
         self.known = new
         self.active = current
         self.error = False

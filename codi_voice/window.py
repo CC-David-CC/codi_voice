@@ -28,6 +28,7 @@ from . import (
     preferences,
     projects,
     screen_view,
+    settings,
     shortcut,
     speakers,
     vocabulary,
@@ -118,7 +119,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.job_id = 0
         self.stop = threading.Event()
         self.finish = threading.Event()
-        self.options = preferences.options()
+        self.settings = settings.Settings()
+        self.options = self.settings.values
         self.words = vocabulary.Vocabulary.load()
         self.voice_draft = dictation.Draft()
         self.push = shortcut.PushToTalk(self)
@@ -144,7 +146,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.choose("Dictate", initial=True)
         self.show()
         self.push.configure()
-        if self.meetings.problem:
+        if self.settings.warning:
+            self.info(self.settings.warning)
+        elif self.meetings.problem:
             self.info(self.meetings.problem)
 
     def _build(self):
@@ -611,6 +615,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.info(
             self.meetings.recovery
             if mode == "Meeting" and self.meetings.recovery
+            else self.settings.warning
+            if self.settings.warning
             else self.talk.memory.warning
             if mode == "Talk" and self.talk.memory.warning
             else "This profile allows typed input only."
@@ -899,6 +905,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         if self.busy:
             return
+        if self.settings.warning:
+            self.info(self.settings.warning)
+            return
         if self.mode == "Screen" and not self.frame:
             self.capture_window(self.toggle_mic)
             return
@@ -1181,6 +1190,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job("Speaking. The microphone is off.", lambda s, _: self.speaker.speak(text, s), done)
 
     def import_wav(self):
+        if self.settings.warning:
+            self.info(self.settings.warning)
+            return
         if not policy.allowed("files") or self.meetings.recovery:
             return
         dialog_ = Gtk.FileChooserNative.new(

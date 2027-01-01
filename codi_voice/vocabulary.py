@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import difflib
-import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import paths, policy
+from . import config, paths, policy
 
 DEVELOPMENT = """QCodex = cue codex | q codecs | q-code x
 Qwen
@@ -83,16 +82,21 @@ class Vocabulary:
     active: str = ""
     learn: bool = False
     candidates: Counter = field(default_factory=Counter)
+    document: config.Document | None = field(default=None, compare=False, repr=False)
+
+    @staticmethod
+    def source():
+        return config.Document(paths.SETTINGS.parent / "vocabulary.json", 3 * 1024**2)
 
     @classmethod
     def load(cls):
         if not policy.allowed("dictionary"):
             return cls(projects={})
+        source = cls.source()
+        if source.raw is None and not source.blocked:
+            return cls(document=source)
         try:
-            path = paths.SETTINGS.parent / "vocabulary.json"
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 3 * 1024**2:
-                return cls()
-            data = json.loads(path.read_text())
+            data = source.load()
             projects = data["projects"]
             if (
                 not isinstance(projects, dict)
@@ -108,6 +112,7 @@ class Vocabulary:
                 projects,
                 active,
                 policy.allowed("learn_words") and data.get("learn") is True,
+                document=source,
             )
             if result.learn:
                 for scope, a, b, n in data.get("suggestions", [])[:80]:
@@ -121,7 +126,8 @@ class Vocabulary:
                         result.candidates[(scope, a, b)] = n
             return result
         except ValueError, TypeError, KeyError, AttributeError, OSError, RecursionError:
-            return cls()
+            source.repair = True
+            return cls(document=source)
 
     def save(self):
         policy.require("dictionary")
@@ -149,9 +155,9 @@ class Vocabulary:
             learn=self.learn,
             suggestions=suggestions,
         )
-        paths.write_private(
-            paths.SETTINGS.parent / "vocabulary.json", json.dumps(data, ensure_ascii=False) + "\n"
-        )
+        if self.document is None:
+            self.document = self.source()
+        self.document.save(data)
 
     def selected(self):
         if not policy.allowed("dictionary"):

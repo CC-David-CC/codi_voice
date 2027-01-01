@@ -2,59 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import archive, audio, engine, meeting_asr, paths, policy, voices
+from . import archive, audio, engine, meeting_asr, policy, voices
 from .ui_parts import add, button, column, dialog, label, pad, row
-
-
-def options():
-    defaults = {
-        "quick": False,
-        "partial": True,
-        "corrections": True,
-        "push_to_talk": False,
-        "cpu": False,
-        "say": True,
-        "talk_history": False,
-        "voice": voices.DEFAULT,
-        "speed": "1.0",
-        "chat_say": False,
-        "nemotron": True,
-        "meeting_engine": "auto",
-        "microphone": "",
-        "output": "",
-        "meeting_days": 0,
-        "other_days": 0,
-    }
-    try:
-        saved = json.loads(paths.SETTINGS.read_text())
-        for key, default in defaults.items():
-            value = saved.get(key)
-            if type(value) is not type(default):
-                continue
-            if type(default) is int and value not in archive.RETENTION:
-                continue
-            if type(default) is str and (len(value) > 512 or not all(c.isprintable() for c in value)):
-                continue
-            if key == "meeting_engine" and value not in meeting_asr.CHOICES:
-                continue
-            if key == "voice" and value not in voices.choices():
-                continue
-            if key == "speed" and value not in voices.SPEEDS:
-                continue
-            defaults[key] = value
-    except OSError, ValueError, AttributeError:
-        pass
-    if not policy.allowed("talk_history"):
-        defaults["talk_history"] = False
-    for field in ("meeting_days", "other_days"):
-        defaults[field] = policy.current.retention(defaults[field])
-    return defaults
 
 
 def devices(kind):
@@ -85,11 +39,20 @@ def choice(body, title, choices, current):
 
 
 def settings(owner):
-    dlg, body, _ = dialog(
+    from .health_view import Setup
+
+    dlg, body, submit = dialog(
         owner, "Codi Voice settings", "Save settings", width=810, height=510 if owner.compact else 620
     )
     if owner.compact:
         dlg.get_style_context().add_class("compact")
+    if owner.settings.warning:
+        warning = add(body, label(owner.settings.warning, "notice", wrap=True))
+        warning.set_max_width_chars(50)
+        if owner.settings.document.blocked:
+            submit.set_sensitive(False)
+        else:
+            submit.set_label("Keep original and save")
     tabs = add(body, Gtk.Notebook(), True)
 
     def page(name):
@@ -101,6 +64,12 @@ def settings(owner):
         return content
 
     speech = page("General")
+    add(speech, button("Check setup", lambda: Setup(dlg).open(), "dialog-information-symbolic"))
+    if owner.settings.document.repair:
+        explain(
+            speech,
+            "Saved settings could not be read. Review these defaults. Saving keeps a private copy of the damaged file in the settings folder. Existing recordings keep their limits.",
+        )
     if policy.current.managed:
         explain(
             speech,
@@ -207,15 +176,18 @@ def settings(owner):
         if dlg.run() == Gtk.ResponseType.OK:
             new = {**options, **{key: value() for key, value in fields.items()}}
             try:
-                paths.write_private(paths.SETTINGS, json.dumps(new) + "\n")
+                owner.settings.save(new)
+            except ValueError as exc:
+                owner.info(str(exc))
+                return
             except OSError:
                 owner.info("Could not save settings on this device.")
                 return
             memory = owner.talk.memory
             warning = memory.clear() if memory.active and not new["talk_history"] else ""
             memory.active = new["talk_history"]
-            owner.options = new
-            owner.speaker.configure(new)
+            owner.options = owner.settings.values
+            owner.speaker.configure(owner.options)
             owner.refresh()
             owner.info(warning or "Saved settings on this device.")
             if hasattr(owner, "push"):

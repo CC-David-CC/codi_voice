@@ -218,6 +218,10 @@ def edit(owner):
     if learn:
         remember.connect("toggled", remembering)
     refresh()
+    if words.document and words.document.repair:
+        warning.set_text(
+            "The dictionary could not be read. Review the defaults before saving. Codi will keep the original separately if it can."
+        )
     dlg.show_all()
     try:
         while dlg.run() == Gtk.ResponseType.OK:

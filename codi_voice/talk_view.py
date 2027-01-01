@@ -38,7 +38,7 @@ class Conversation:
 
     def render(self):
         w = self.owner
-        enabled = w.mode == "Talk" and policy.allowed("hands_free")
+        enabled = w.mode == "Talk" and policy.allowed("hands_free") and not w.settings.warning
         w.hands.set_visible(enabled)
         self.overlap.set_visible(
             enabled and w.hands.get_active() and policy.allowed("voice_interrupt") and paths.VAD.is_file()
@@ -142,7 +142,7 @@ class Conversation:
         def emit(kind, value):
             GLib.idle_add(self.event, reply, kind, value)
 
-        hands = w.hands.get_active() and policy.allowed("hands_free")
+        hands = w.hands.get_active() and policy.allowed("hands_free") and not w.settings.warning
         reply = self.reply = talk.Reply(w.options, hands, hands and self.overlap.get_active(), emit)
 
         def reset():

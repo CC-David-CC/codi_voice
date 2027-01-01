@@ -179,6 +179,16 @@ python3 tools/prepare_parakeet.py
 
 The tool verifies the source and conversion, uses a temporary CPU PyTorch environment and runs the converter without network access. Restart Codi after installation. For a disconnected device use `--gguf FILE` with the exact verified conversion, or `--offline DIR` with the pinned checkpoint, converter archive and an already populated uv package cache. See [measurements, versions and attribution](docs/benchmarks.md) for details. Codi keeps the normal Whisper path available if Parakeet is missing or fails.
 
+### Check setup or recover settings
+
+Open **Settings → General → Check setup**. Issues appear first. This checks for local program files, models, desktop dependencies, usable folders, readable settings and space for a recording. It doesn't listen, play audio, run a model or sign in. Try a short recording and playback on the actual devices before an important session.
+
+![Example of a managed installation missing a component and running low on recording space](docs/setup.png)
+
+**Review report** shows the exact JSON. **Save report** is available where file export is allowed. Codi never sends it. The same checks are available as `codi-voice --support`. The report contains the app version, profile type and fixed result categories. It excludes host names, paths, account details, device names, logs, recordings, transcripts, chats and exact disk usage.
+
+If saved settings are damaged, Codi pauses new recording and WAV import. Review **Audio** and **Recordings**, then use **Keep original and save**. This preserves the damaged file in the settings folder and applies the reviewed settings. If Codi cannot safely read that file, check its ownership, permissions and size before reopening. When a saved file changes outside the app, reopen before trying to save over it.
+
 ### Shortcuts
 
 To dictate from another window on X11, enable **Settings → Dictation → Hold Ctrl+Shift+F8**. Keep Codi open. Hold the keys, wait for **Listening**, speak and release F8 to finish. Codi must come to the foreground. If the binding conflicts with another application, use a desktop shortcut for the command below. No global shortcut is assigned during installation.

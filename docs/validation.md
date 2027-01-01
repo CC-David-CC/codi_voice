@@ -87,6 +87,12 @@ The storage desktop suite checks delayed startup, cancellation on close, recordi
 
 Timing tests check that Whisper writes through a link to an anonymous file and cannot reuse partial GPU results on a CPU retry. With generated English audio and a vocabulary prompt on the Ally, CPU and GPU-preferred Whisper Small each returned 13 tokens and the same 3.24-second interval. These tests do not cover swap, crash dumps or backups.
 
+### Support and damaged preferences
+
+Run `codi-voice --support` without a desktop. It returns JSON and exits with 0 when no category reports `check`, 1 when a check needs attention, or 2 for a policy refusal. A limited recording duration and absent optional components are advisory. Missing user folders on a fresh install are reported as `new`. This is a presence and permission check. Use the managed verifier to validate a packaged installation against the signed inventory.
+
+Unit tests use sentinel text in place of device names, paths and messages. They check the report schema and deny subprocesses and sockets. The storage desktop test exercises damaged preferences, blocked recording, confirmation, a byte-for-byte recovery copy, a failed startup dialog, the report preview, export and cancellation. The managed test denies export without the files capability. Shared sessions cannot create a report. The check reads saved preferences and filesystem metadata, excludes the contents of the archive, project database and message history, and leaves the data directories untouched.
+
 ## Shared and managed profiles
 
 Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace. It mounts a disposable home and a scratch `/etc`, maps the fixture owner to the namespace's root user and exercises the actual launcher. It checks the [four examples](deployment.md), rejects invalid installations and verifies that denied startup actions leave the test home untouched. It never changes the host policy.

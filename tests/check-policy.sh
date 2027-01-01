@@ -28,8 +28,17 @@ exec bwrap --die-with-parent --new-session --unshare-pid --unshare-net --unshare
     cmp /tmp/expected /tmp/effective
     deny --screen
     case "$fixture" in
-      */shared.json) deny --notes; deny --chats; deny --dictate; deny --recordings; deny --probe-assistants ;;
-      */local.json) deny --chats; deny --probe-assistants ;;
+      */shared.json) deny --notes; deny --chats; deny --dictate; deny --recordings; deny --probe-assistants; deny --support ;;
+      */local.json)
+        deny --chats
+        deny --probe-assistants
+        result=0
+        app --support >/tmp/report || result=$?
+        test "$result" = 1
+        test ! -e "$HOME/.local"
+        grep -q "managed" /tmp/report
+        ! grep -q "/home" /tmp/report
+        ;;
       */history.json) deny --dictate ;;
     esac
     echo "Verified policy $(basename "$fixture")"

@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
-import shutil
 import sys
 import threading
 from pathlib import Path
@@ -15,36 +13,12 @@ from . import __version__, paths, policy
 
 
 def doctor(probe=False):
+    from . import health
+
     success = True
-    for p in (
-        paths.WHISPER,
-        paths.NEMO,
-        paths.NEMOTRON,
-        paths.LLAMA,
-        paths.OCR,
-        paths.MODEL,
-        paths.PROJECTOR,
-        paths.VOICE,
-        paths.SEGMENTATION,
-        paths.EMBEDDING,
-        paths.MODELS / "en_US-ljspeech-medium.onnx.json",
-        paths.MODELS / "ggml-small.en-q5_1.bin",
-        paths.MODELS / "ggml-base.en-q5_1.bin",
-    ):
-        ok = p.is_file() and p.stat().st_size > 0
+    for _, name, ok in health.requirements():
         success &= ok
-        print("Ready  " if ok else "Missing", p.name)
-    ok = paths.PCM.is_file() and not paths.PCM.is_symlink() and os.access(paths.PCM, os.X_OK)
-    success &= ok
-    print("Ready  " if ok else "Missing", paths.PCM.name)
-    for cmd in ("pactl", "xprop"):
-        ok = bool(shutil.which(cmd))
-        success &= ok
-        print("Ready  " if ok else "Missing", cmd)
-    for module in ("piper_tts", "numpy", "sherpa_onnx", "websockets", "gi", "cairo"):
-        ok = importlib.util.find_spec(module) is not None
-        success &= ok
-        print("Ready  " if ok else "Missing", module)
+        print("Ready  " if ok else "Missing", name)
     if paths.PARAKEET.exists():
         from . import meeting_asr
 
@@ -85,6 +59,42 @@ def doctor(probe=False):
                 print(name, "unavailable", str(e)[:150])
                 success = False
     return 0 if success else 1
+
+
+def storage_error():
+    """Tell a graphical user why the normal window could not start."""
+    if not os.environ.get("DISPLAY"):
+        return
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+
+        if not Gtk.init_check(None)[0]:
+            return
+        dlg = Gtk.MessageDialog(
+            title="Codi Voice",
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            text="Codi could not open its private folders.",
+        )
+        dlg.format_secondary_text(
+            "Check the account’s folder access and free space. Codi did not start a recording. You can check the installation without opening a meeting or an assistant."
+        )
+        dlg.add_button("Close", Gtk.ResponseType.CLOSE)
+        dlg.add_button("Check setup", Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.CLOSE)
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                from . import health_view, ui_parts
+
+                ui_parts.setup_styles()
+                health_view.Setup(dlg).open()
+        finally:
+            dlg.destroy()
+    except ImportError, ValueError, RuntimeError, OSError:
+        return
 
 
 def gui():
@@ -206,6 +216,9 @@ def main():
     group.add_argument("--recordings", action="store_true", help="browse saved local audio")
     group.add_argument("--stop", action="store_true", help="cancel a running operation")
     group.add_argument(
+        "--support", action="store_true", help="print a local setup report without paths or account details"
+    )
+    group.add_argument(
         "--doctor", action="store_true", help="check local files without using the microphone"
     )
     group.add_argument(
@@ -242,6 +255,7 @@ def main():
             opts.recordings,
             opts.talk,
             opts.probe_assistants,
+            opts.support,
         )
     ):
         print("Only Shared is available in this profile.", file=sys.stderr)
@@ -253,8 +267,23 @@ def main():
     ):
         print("This action is unavailable in the current profile.", file=sys.stderr)
         return 2
+    if opts.support:
+        from . import health
+
+        report = health.inspect()
+        print(report.text(), end="")
+        return 0 if report.passed else 1
     if not policy.current.shared:
-        paths.prepare()
+        try:
+            paths.prepare()
+        except OSError, RuntimeError:
+            print(
+                "Codi Voice could not open its private folders. Check permissions and space with codi-voice --support.",
+                file=sys.stderr,
+            )
+            if not (opts.doctor or opts.probe_assistants or opts.stop):
+                storage_error()
+            return 1
     if opts.doctor or opts.probe_assistants:
         return doctor(opts.probe_assistants)
     return gui()
