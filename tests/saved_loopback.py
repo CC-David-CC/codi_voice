@@ -7,8 +7,9 @@ import os
 import threading
 import time
 
-from codi_voice import chats
+from codi_voice import chats, paths
 from codi_voice.bridge import connect
+from codi_voice.workspace import Scope
 
 HOLD = "Please wait for the local test to finish."
 entered = threading.Event()
@@ -26,12 +27,19 @@ def saved(product, requests):
     entered.clear()
     release.clear()
     token = threading.Event()
+    root = paths.HOME / "Projects"
+    one = root / "Aurora"
+    other = paths.HOME / "Other"
+    one.mkdir(parents=True, exist_ok=True)
+    other.mkdir(exist_ok=True)
+    scope = Scope(str(root), (str(other),))
     initial = "Remember the sun and moon for the Aurora demo."
     followup = "Which words were we using?"
     update = "Also include the stars."
     with connect(product, token) as s:
         assert not chats.list_chats(s).chats
-        receipt = chats.submit(s, None, initial)
+        receipt = chats.submit(s, None, initial, scope=scope)
+        assert receipt.chat.cwd == str(root)
         assert not receipt.steered and s.turn is None
 
     def wait_read(s, turn, active=False):
@@ -48,6 +56,9 @@ def saved(product, requests):
 
     with connect(product, token) as s:
         first = wait_read(s, receipt.turn)
+        assert not chats.list_chats(s, cwd=str(one)).chats
+        assert chats.list_chats(s, cwd=str(root)).chats[0].id == receipt.chat.id
+        print("Verified", product, "all projects with explicit additional root and single project filter")
         assert first.messages[0].text == initial and first.answer == "Test response from a local fixture."
         s.call("thread/name/set", {"threadId": receipt.chat.id, "name": "Aurora local demo"})
         assert chats.list_chats(s, search="Aurora").chats[0].id == receipt.chat.id

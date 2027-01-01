@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import bridge, paths
 from .engine import check
+from .workspace import Scope
 
 SOURCES = (
     "cli",
@@ -65,10 +66,11 @@ class Chat:
     flags: tuple[str, ...] = ()
     child: bool = False
     direct: bool | None = None
+    host: str = "local"
 
     @property
     def key(self):
-        return (self.product, self.id)
+        return (self.host, self.product, self.id)
 
     @property
     def project(self):
@@ -93,7 +95,7 @@ class Chat:
         return ""
 
     @classmethod
-    def parse(cls, product, row, *, archived=False):
+    def parse(cls, product, row, *, archived=False, host="local"):
         if row.get("modelProvider") != bridge.PROVIDERS[product] or row.get("ephemeral") is not False:
             raise RuntimeError("The chat does not belong to this saved history.")
         ident = row.get("id")
@@ -119,6 +121,7 @@ class Chat:
             tuple(status.get("activeFlags") or ()),
             child,
             row.get("canAcceptDirectInput"),
+            host,
         )
 
 
@@ -208,7 +211,7 @@ class History:
         return replace(self, messages=extra + self.messages, cursor=older.cursor)
 
 
-def list_chats(session, *, archived=False, search="", cursor=None, only=None):
+def list_chats(session, *, archived=False, search="", cursor=None, only=None, cwd=None):
     """Request all source kinds in this account, across all projects."""
     product = session.product
     params = {
@@ -222,6 +225,8 @@ def list_chats(session, *, archived=False, search="", cursor=None, only=None):
     }
     if cursor:
         params["cursor"] = cursor
+    if cwd:
+        params["cwd"] = cwd
     if search.strip():
         params.update(searchTerm=search.strip(), includeAttachedThreads=True)
     if only:
@@ -233,7 +238,9 @@ def list_chats(session, *, archived=False, search="", cursor=None, only=None):
             continue
         if only and row.get("id") != only:
             continue
-        chats.append(Chat.parse(product, row, archived=archived))
+        if cwd and row.get("cwd") != cwd:
+            continue
+        chats.append(Chat.parse(product, row, archived=archived, host=getattr(session, "host", "local")))
     return ChatList(tuple(chats), result.get("nextCursor"))
 
 
@@ -266,9 +273,13 @@ def message(turn, item, index, product):
 
 
 def check_target(session, expected, row):
-    if session.product != expected.product or row.get("id") != expected.id:
+    if (
+        getattr(session, "host", "local") != expected.host
+        or session.product != expected.product
+        or row.get("id") != expected.id
+    ):
         raise RuntimeError("The selected chat changed. Please refresh.")
-    fresh = Chat.parse(session.product, row, archived=expected.archived)
+    fresh = Chat.parse(session.product, row, archived=expected.archived, host=expected.host)
     if fresh.cwd != expected.cwd:
         raise RuntimeError("The chat moved to a different project. Refresh and review the destination.")
     return fresh
@@ -313,7 +324,7 @@ def _turn_messages(session, chat, turn):
 
 
 def history(session, chat, *, cursor=None, limit=TURNS):
-    if chat.product != session.product:
+    if chat.product != session.product or getattr(session, "host", "local") != chat.host:
         raise RuntimeError("Choose a chat from the connected server.")
     row = session.call("thread/read", {"threadId": chat.id, "includeTurns": False})["thread"]
     current = check_target(session, chat, row)
@@ -350,7 +361,11 @@ class Unconfirmed(RuntimeError):
 
 
 def _revalidate(session, shown):
-    if shown.chat.product != session.product or shown.blocked:
+    if (
+        shown.chat.product != session.product
+        or shown.blocked
+        or shown.chat.host != getattr(session, "host", "local")
+    ):
         raise RuntimeError(shown.blocked or "Switch to the correct server first.")
     current = list_chats(session, only=shown.chat.id)
     if len(current.chats) != 1:
@@ -365,7 +380,7 @@ def _revalidate(session, shown):
     return now
 
 
-def submit(session, shown: History | None, text: str):
+def submit(session, shown: History | None, text: str, *, scope=None):
     """Submit once after review. Do not transfer history or interrupt an existing task."""
     text = text.strip()
     if not text:
@@ -374,22 +389,16 @@ def submit(session, shown: History | None, text: str):
     product = session.product
     steering = False
     if shown is None:
-        info = session.call(
-            "thread/start",
-            {
-                "cwd": str(paths.WORK),
-                "ephemeral": False,
-                "sandbox": "read-only",
-                "approvalPolicy": "on-request",
-            },
-            45,
-        )
-        target = Chat.parse(product, info["thread"])
+        scope = scope or Scope.local()
+        if hasattr(session, "validate_scope"):
+            session.validate_scope(scope)
+        info = session.call("thread/start", scope.start(), 45)
+        target = Chat.parse(product, info["thread"], host=getattr(session, "host", "local"))
         session.thread = target.id
+        scope.confirm(info)
         if (
             info.get("modelProvider") != bridge.PROVIDERS[product]
-            or info.get("sandbox", {}).get("type") != "readOnly"
-            or target.cwd != str(paths.WORK)
+            or target.cwd != scope.cwd
             or target.state != "idle"
             or target.direct is False
         ):

@@ -22,6 +22,19 @@ button#plain:hover {background:#e1e8df;}
 button#select-text {background:transparent;}
 button#select-text:checked {background:#155342;}
 button#select-text:checked label,button#select-text:checked image {color:#fff;}
+button#scope:checked {background:#155342;}
+button#scope:checked label {color:#fff;}
+button#switcher {background:#e0f0d8;}
+button#switcher label {color:#18523e;}
+#console {background:#112723; border-radius:12px; padding:6px;}
+vte-terminal#native-client {background:#112723;color:#f3f6ee; padding:5px;}
+button#key {padding:5px 12px;min-height:36px;border-radius:11px;}
+button#key label {font-size:19px;}
+.compact button#key {padding:4px 7px;min-height:31px;}
+.compact button#key label {font-size:17px;}
+#library button#location {background:#335d51;border-radius:14px;}
+#library button#location label, #library button#location image {color:#effee0;font-weight:700;}
+#library button#location:hover {background:#407365;}
 scrollbar.vertical slider {min-width:11px;min-height:52px;border-radius:12px;background:#82a397;}
 scrollbar.vertical slider:hover {min-width:17px;background:#4e8270;}
 button#risk {background:#bd422d;}

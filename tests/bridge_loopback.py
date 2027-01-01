@@ -17,7 +17,7 @@ from gi.repository import GdkPixbuf
 from codi_voice import paths
 from codi_voice.bridge import connect, socket_path
 from codi_voice.engine import terminate
-from tests import saved_loopback
+from tests import native_tui, saved_loopback
 
 REQUESTS = []
 fixture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 128, 128)
@@ -137,6 +137,11 @@ check_for_update_on_startup = false
                 assert runtime.poll() is None, "app server exited"
                 time.sleep(0.05)
             assert sock.is_socket()
+            if os.environ.get("CODI_VTE_QA") == "1":
+                from tests import terminal_ui
+
+                terminal_ui.exercise(product, home, REQUESTS)
+                return
             for n, image in enumerate((None, FIXTURE)):
                 with connect(product, threading.Event()) as sess:
                     assert n == len(REQUESTS)
@@ -154,6 +159,9 @@ check_for_update_on_startup = false
                 assert ("input_image" in body) == bool(image)
                 print("Verified temporary request, attached image", bool(image), "available tools", tools)
             saved_loopback.saved(product, REQUESTS)
+            chat = native_tui.session(product, send=True)
+            native_tui.session(product, shown=chat)
+            assert sum("Check this synthetic session." in json.dumps(r.get("input")) for r in REQUESTS) >= 1
         finally:
             terminate(runtime)
             server.shutdown()

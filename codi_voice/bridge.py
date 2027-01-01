@@ -114,9 +114,11 @@ class Rejected(RuntimeError):
 
 
 class Session:
-    def __init__(self, ws, product, stop):
+    def __init__(self, ws, product, stop, machine=None):
         self.ws = ws
         self.product = product
+        self.machine = machine
+        self.host = machine.key if machine else "local"
         self.stop = stop
         self.counter = 0
         self.thread = None
@@ -124,6 +126,12 @@ class Session:
         self.reply = Reply()
         self.events = []
         self.can_mark = False
+
+    def validate_scope(self, scope):
+        if self.machine:
+            self.machine.validate(scope)
+        else:
+            scope.validate_local()
 
     def send(self, obj):
         self.ws.send(json.dumps(obj))
@@ -272,13 +280,13 @@ class Session:
             )
 
 
-@contextmanager
-def connect(product, stop, *, start=False):
-    from websockets.exceptions import ConnectionClosed
-    from websockets.sync.client import unix_connect
+def endpoint(product, stop, *, start=False, connection=None):
 
-    sock = socket_path(product)
-    if not sock.is_socket() and start:
+    if connection and connection.product != product:
+        raise RuntimeError("Choose a server with the matching account.")
+    machine = connection.machine if connection else None
+    sock = connection.ensure(stop) if connection else socket_path(product)
+    if not sock.is_socket() and start and not (machine and machine.alias):
         cli = "qcodex-pilot" if product == "QCodex" else "codex"
         sp.run(
             [paths.HOME / ".local/bin" / cli, "app-server", "daemon", "start"],
@@ -301,6 +309,16 @@ def connect(product, stop, *, start=False):
         if folder.is_symlink() or folder.stat().st_uid != uid or folder.stat().st_mode & 0o077:
             raise RuntimeError("Assistant sockets must be in private user directories.")
     check(stop)
+    return actual
+
+
+@contextmanager
+def connect(product, stop, *, start=False, connection=None):
+    from websockets.exceptions import ConnectionClosed
+    from websockets.sync.client import unix_connect
+
+    actual = endpoint(product, stop, start=start, connection=connection)
+    machine = connection.machine if connection else None
     with unix_connect(
         str(actual),
         uri="ws://localhost/",
@@ -309,7 +327,7 @@ def connect(product, stop, *, start=False):
         close_timeout=2,
         max_size=32 * 1024 * 1024,
     ) as ws:
-        session = Session(ws, product, stop)
+        session = Session(ws, product, stop, machine)
         try:
             session.initialize()
             yield session

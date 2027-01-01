@@ -47,6 +47,21 @@ done
 
 These exercises use an isolated network namespace, a new home and a local synthetic provider. The native app server runs in each provider configuration. The tests verify isolated text and image requests, marker proposals, saving and reopening, pagination, title search, conversation context, stale-turn rejection, updates to a running turn and read-only archives. The synthetic provider serves HTTP event streams. Some clients log WebSocket connection attempts before falling back to HTTP. No hosted inference is involved. To check two existing signed-in servers without submitting a turn, use `~/.local/bin/codi-voice --probe-assistants`.
 
+### Native terminal and remote work
+
+With Xvfb, GTK and VTE available, run the renderer check using the same offline provider and a fresh home.
+
+```bash
+binary="$HOME/.codex/packages/app-server-daemon/current/bin/codex"
+out=$(mktemp -d)
+bash tests/check-terminal.sh "$binary" "$app/venv" "$out/full"
+CODI_QA_SCREEN="1280x720x24 -dpi 144" bash tests/check-terminal.sh "$binary" "$app/venv" "$out/small"
+```
+
+The Ally passed with both installed runtimes. The tests exercise touch-compatible scrolling, voice text insertion with zero provider requests before Enter, the visible reply, expansion and switching to the same transcript. The compact fixture initially showed nine lines and hid the reply. It now expands the terminal on open and showed 15 lines. The device's normal two-pane layout showed 13. The separate pseudoterminal check starts a saved chat with an additional project folder and resumes the same ID. The standalone GUI test also verifies single-project filtering and draft separation.
+
+A separate two-machine check used authenticated SSH from the Ally. Both app servers confirmed the selected workspace on empty temporary threads. Closing the test SSH client broke the connection. A fresh connection used a new private socket and returned the correct account's chat list. The temporary server and connection folders were gone after disconnect. This did not submit a user message, test physical touchscreen input or guarantee that a third-party client's pending prompt can be transferred.
+
 ## Reference run on an ROG Ally
 
 The test device used a Ryzen Z1 Extreme, AMD RADV Phoenix, Xfce on X11 at 1920 × 1080 and 192 DPI. All five tabs fit in a 1520 × 854 window. The smaller desktop fixture also passed at 1280 × 720 and 144 DPI. The unit suite, desktop and audio fixtures, both loopback runtimes and the two live protocol probes passed. A physical classroom, a real Teams call and hosted inference were outside these tests.

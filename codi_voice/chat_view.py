@@ -6,7 +6,8 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import bridge, chats, desktop, paths
+from . import bridge, chats, desktop, server_view, servers
+from .terminal_view import TerminalBook, background
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row, style_button
 
 
@@ -29,6 +30,9 @@ class ChatView(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12 if owner.compact else 18)
         self.owner = owner
         self.product = "QCodex"
+        self.machines = servers.Machines()
+        self.machine = self.machines.current
+        self.connections = {}
         self.archived = False
         self.search = ""
         self.entries = []
@@ -48,10 +52,13 @@ class ChatView(Gtk.Box):
         self._select_switches()
 
     def _build_list(self):
-        panel = add(self, column())
+        panel = self.sidebar = add(self, column())
         panel.set_name("library")
         panel.set_size_request(340 if self.owner.compact else 432, -1)
         self.side = add(panel, pad(column(10), 15 if self.owner.compact else 19), True)
+        self.location = add(
+            self.side, button("", lambda: server_view.locations(self), "folder-symbolic", "location")
+        )
         servers = add(self.side, row(4))
         servers.set_name("servers")
         servers.set_homogeneous(True)
@@ -81,7 +88,7 @@ class ChatView(Gtk.Box):
         self.more.set_no_show_all(True)
 
     def _build_conversation(self):
-        panel = add(self, column(), True)
+        panel = self.conversation = add(self, column(), True)
         panel.set_name("panel")
         sheet = add(
             panel, pad(column(8 if self.owner.compact else 10), 12 if self.owner.compact else 23), True
@@ -90,6 +97,8 @@ class ChatView(Gtk.Box):
         tags = add(bar, column(4), True)
         self.title = add(tags, single("New chat", "title", end=True))
         self.context = add(tags, single())
+        self.switcher = add(bar, button("Transcript", lambda: self.terminals.toggle(), style="switcher"))
+        self.expand = add(bar, button("Expand", lambda: self.terminals.expand(), style="plain"))
         self.earlier = add(bar, button("Earlier", self.older, "go-up-symbolic", "plain"))
         self.earlier.set_no_show_all(True)
         self.reload_chat = add(
@@ -106,7 +115,7 @@ class ChatView(Gtk.Box):
         if self.owner.compact:
             self.transcript_box.get_child().set_min_content_height(56)
             self.hint.set_max_width_chars(46)
-        add(sheet, self.transcript_box, True)
+        self.terminals = TerminalBook(self, sheet)
         buf = self.transcript.get_buffer()
         buf.create_tag("speaker", weight=Pango.Weight.BOLD, foreground="#19684d", scale=0.87)
         buf.create_tag("you", weight=Pango.Weight.BOLD, foreground="#665426", scale=0.87)
@@ -122,6 +131,9 @@ class ChatView(Gtk.Box):
             self.actions,
             button("Dictate", self.owner.toggle_mic, "audio-input-microphone-symbolic", "dictate"),
         )
+        self.keyboard = add(
+            self.actions, button("Keyboard", self.terminals.keyboard, "input-keyboard-symbolic", "plain")
+        )
         self.copy = add(
             self.actions,
             icon_button("edit-copy-symbolic", "Copy selection or latest reply", self.copy_reply),
@@ -131,13 +143,54 @@ class ChatView(Gtk.Box):
         self.time = add(self.actions, label("00:00", "meta"))
         self.time.set_no_show_all(True)
         self.space = add(self.actions, label(""), True)
+        self.clear_draft = add(self.actions, button("Clear", self.terminals.clear_draft, style="plain"))
         self.primary = add(
             self.actions, button("Review & send", self.review, "go-next-symbolic", "primary")
         )
 
     @property
     def key(self):
-        return self.view.chat.key if self.view else (self.product, None)
+        return (
+            self.view.chat.key
+            if self.view
+            else (self.machine.key, self.product, self.machine.scope.roots, None)
+        )
+
+    def endpoint(self):
+        if self.machines.error:
+            raise RuntimeError("Select a computer before connecting.")
+        key = (self.machine.key, self.product)
+        if key not in self.connections:
+            self.connections[key] = servers.Connection(self.machine, self.product)
+        return self.connections[key]
+
+    def friendly(self, path):
+        home = self.machine.home
+        return "~" + path[len(home) :] if path.startswith(home + "/") or path == home else path
+
+    def set_machine(self):
+        self._remember()
+        self.cancel_watch()
+        self.machine = self.machines.current
+        for widget in self.side.get_children():
+            widget.set_sensitive(True)
+        self.view = self.waiting = None
+        self.archived = False
+        self.entries = []
+        self.cursor = None
+        self.search = ""
+        self.query.set_text("")
+        put(self.draft, self.drafts.get(self.key, ""), end=True)
+        self._select_switches()
+        self._render()
+        self.reload()
+
+    def close(self):
+        self.cancel_watch()
+        self.terminals.close()
+        for conn in self.connections.values():
+            background(conn.close)
+        self.connections.clear()
 
     def _select_switches(self):
         self._switching = True
@@ -167,12 +220,17 @@ class ChatView(Gtk.Box):
 
     def enter(self):
         self._render()
+        if self.machines.error:
+            self.sync()
+            self.owner.info("Cannot read servers.json. Choose a computer and project before connecting.")
+            return
         self.owner.info("Select a chat or start a new one. Speak when you’re ready.")
         self.reload()
         self.watch()
 
     def leave(self):
         self._remember()
+        self.terminals.expand(False)
         self.cancel_watch()
 
     def switch(self, product):
@@ -231,9 +289,10 @@ class ChatView(Gtk.Box):
 
     def _request(self, status, action, done):
         product = self.product
+        endpoint = self.endpoint()
 
         def run(stop, _):
-            with bridge.connect(product, stop, start=True) as session:
+            with bridge.connect(product, stop, start=True, connection=endpoint) as session:
                 return action(session)
 
         self.owner.run_job(status, run, done, remote=product, on_error=self._failed)
@@ -253,7 +312,7 @@ class ChatView(Gtk.Box):
         self.owner.info(message)
 
     def reload(self, more=False):
-        if self.owner.busy:
+        if self.owner.busy or self.machines.error:
             return
         cursor = self.cursor if more else None
         if not more:
@@ -274,7 +333,13 @@ class ChatView(Gtk.Box):
 
         self._request(
             f"Reading {self.product} chat list…",
-            lambda s: chats.list_chats(s, archived=self.archived, search=self.search, cursor=cursor),
+            lambda s: chats.list_chats(
+                s,
+                archived=self.archived,
+                search=self.search,
+                cursor=cursor,
+                cwd=self.machine.scope.selected or None,
+            ),
             loaded,
         )
 
@@ -304,7 +369,11 @@ class ChatView(Gtk.Box):
             add(content, single(chat.title, "thread-title", end=True))
             details = add(content, row(6))
             add(details, single(chat.project, "folder"), True)
-            text = chat.status or chats.when(chat.updated)
+            text = chat.status or (
+                "Terminal"
+                if any(t.key == chat.key for t in self.terminals.active)
+                else chats.when(chat.updated)
+            )
             add(details, label(text, "activity" if chat.state == "active" else "folder"))
             b.connect("clicked", lambda _, c=chat: self.select(c))
             b.thread_key = chat.key
@@ -322,7 +391,7 @@ class ChatView(Gtk.Box):
                 ctx.remove_class("selected")
 
     def select(self, chat):
-        if self.owner.busy or chat.product != self.product:
+        if self.owner.busy or chat.product != self.product or chat.host != self.machine.key:
             return
         self.cancel_watch()
 
@@ -352,15 +421,19 @@ class ChatView(Gtk.Box):
 
     def _render(self, *, end=True):
         chat = self.view.chat if self.view else None
+        where = self.machine.name + "   ·   " + self.machine.scope.label
+        self.location.set_label(where if len(where) <= 27 else where[:24] + "…")
+        self.location.get_child().show_all()
+        self.location.get_accessible().set_name("Choose server and project. " + where)
         self.title.set_text(chat.title if chat else "Archived chats" if self.archived else "New chat")
         self.title.get_accessible().set_description(self.title.get_text())
-        details = [self.product]
+        details = [self.machine.name, self.product]
         if chat and chat.model:
             details.append(chat.model)
         if chat:
-            details.append(chats.short_path(chat.cwd))
+            details.append(self.friendly(chat.cwd))
         elif not self.archived:
-            details.append("Codi Voice workspace")
+            details.append(self.friendly(self.machine.scope.cwd))
         self.context.set_text("  ·  ".join(details))
         self.context.get_accessible().set_description(self.context.get_text())
         self.earlier.set_visible(bool(self.view and self.view.cursor))
@@ -412,14 +485,25 @@ class ChatView(Gtk.Box):
         if owner.mode != "Chats":
             return
         ready = not owner.busy
+        if self.machines.error:
+            owner.chat_new.set_sensitive(False)
+            self.side.set_sensitive(ready)
+            for widget in self.side.get_children():
+                widget.set_sensitive(widget is self.location)
+            self.conversation.set_sensitive(False)
+            return
+        self.conversation.set_sensitive(True)
         owner.badge.set_text(self.product + " chats")
         owner.chat_new.set_sensitive(ready)
         self.side.set_sensitive(ready)
         self.draft.set_editable(ready)
-        blocked = self.archived or (self.view and (self.view.chat.child or self.view.chat.direct is False))
-        self.compose.set_visible(not blocked)
+        blocked = self.archived or (
+            self.view
+            and (self.view.chat.child or (not self.terminals.enabled and self.view.chat.direct is False))
+        )
+        self.compose.set_visible(not blocked and not self.terminals.enabled)
         self.mic.set_visible(not blocked)
-        self.primary.set_visible(not blocked)
+        self.primary.set_visible(not blocked and not self.terminals.enabled)
         self.mic.set_sensitive(ready or owner.recording)
         self.time.set_visible(owner.recording)
         self.level.set_visible(owner.recording)
@@ -445,6 +529,7 @@ class ChatView(Gtk.Box):
             and not (self.view and self.view.blocked)
             and not (self.waiting and not self.view.active)
         )
+        self.terminals.sync()
 
     def meter(self, t, value):
         self.time.set_text(t)
@@ -455,6 +540,8 @@ class ChatView(Gtk.Box):
         self.owner.info("Transcript ready. Edit it before sending.")
 
     def selection_or_reply(self):
+        if self.terminals.enabled and self.terminals.current:
+            return self.terminals.copy_text()
         buf = self.transcript.get_buffer()
         selection = buf.get_selection_bounds()
         if selection:
@@ -479,14 +566,19 @@ class ChatView(Gtk.Box):
             )
 
     def review(self):
-        if self.owner.busy or self.reviewing or not self.primary.get_sensitive():
+        if self.machines.error or self.owner.busy or self.reviewing or not self.primary.get_sensitive():
+            return
+        if self.terminals.enabled:
+            self.terminals.insert()
             return
         shown = self.view
         text = read(self.draft).strip()
         product = self.product
         running = shown and shown.active
         title = shown.chat.title if shown else "New saved chat"
-        project = shown.chat.cwd if shown else str(paths.WORK)
+        scope = self.machine.scope
+        project = shown.chat.cwd if shown else scope.cwd
+        machine = self.machine
         self.reviewing = True
         dlg, body, submit = dialog(
             self.owner,
@@ -496,22 +588,21 @@ class ChatView(Gtk.Box):
             height=600 if not self.owner.compact else 510,
         )
         try:
-            target = add(body, single(f"{product}   ·   {title}", "title", end=True))
+            target = add(body, single(f"{product} on {machine.name}   ·   {title}", "title", end=True))
             target.get_accessible().set_description(title)
-            path = add(body, single(chats.short_path(project)))
-            path.get_accessible().set_description(project)
+            server_view.roots(body, [project] if shown else scope.roots)
             action = (
                 "This adds guidance to the running task. "
                 if running
                 else "This continues the saved project. "
                 if shown
-                else "This starts a saved chat with a read-only file sandbox. "
+                else "This starts a saved chat with write access to the selected folders. "
             )
             note = add(
                 body,
                 label(
                     action + f"{product} may use project tools and account credits. "
-                    "Audio and screen images stay here. Handle approvals in the original client.",
+                    "Audio and images stay here. Handle approvals in Terminal.",
                     "notice",
                     wrap=True,
                 ),
@@ -529,14 +620,20 @@ class ChatView(Gtk.Box):
         finally:
             dlg.destroy()
             self.reviewing = False
-        if not confirmed or not revised or self.view is not shown or self.product != product:
+        if (
+            not confirmed
+            or not revised
+            or self.view is not shown
+            or self.product != product
+            or self.machine != machine
+        ):
             return
         put(self.draft, revised, end=True)
         self.cancel_watch()
         self.sending = True
         self._request(
             "Sending to the selected conversation…",
-            lambda s: chats.submit(s, shown, revised),
+            lambda s: chats.submit(s, shown, revised, scope=scope),
             lambda receipt: self._sent(receipt, revised),
         )
 
@@ -564,44 +661,45 @@ class ChatView(Gtk.Box):
             self._poll.set()
             self._poll = None
 
-    def watch(self, immediate=False):
+    def watch(self, immediate=False, force=False):
         """Refresh only the selected running chat while this view is visible."""
         self.cancel_watch()
         if (
             not self.view
-            or not (self.view.active or self.waiting)
+            or not (force or self.view.active or self.waiting)
             or self.owner.mode != "Chats"
             or self.owner.closing
             or self.view.chat.archived
         ):
             return
-        self._watch = GLib.timeout_add(350 if immediate else 2600, self._tick)
+        self._watch = GLib.timeout_add(350 if immediate else 2600, self._tick, force)
 
-    def _tick(self):
+    def _tick(self, force=False):
         self._watch = None
         if (
             self.owner.busy
-            or not self.owner.is_active()
+            or (not force and not self.owner.is_active())
             or self.reviewing
             or self.transcript.get_buffer().get_has_selection()
         ):
-            self.watch()
+            self.watch(force=force)
             return False
         shown = self.view
         token = self._poll = threading.Event()
+        target = self.endpoint()
 
         def update():
             try:
-                with bridge.connect(shown.chat.product, token) as session:
+                with bridge.connect(shown.chat.product, token, connection=target) as session:
                     result = chats.history(session, shown.chat)
             except Exception:
                 result = None
-            GLib.idle_add(self._update, token, shown, result)
+            GLib.idle_add(self._update, token, shown, result, force)
 
         threading.Thread(target=update, daemon=True, name="chat-status").start()
         return False
 
-    def _update(self, token, shown, result):
+    def _update(self, token, shown, result, force=False):
         if token is not self._poll or token.is_set() or self.owner.closing:
             return False
         self._poll = None
@@ -609,10 +707,10 @@ class ChatView(Gtk.Box):
             self.owner.busy
             or self.reviewing
             or self.view is not shown
-            or not self.owner.is_active()
+            or (not force and not self.owner.is_active())
             or self.transcript.get_buffer().get_has_selection()
         ):
-            self.watch()
+            self.watch(force=force)
             return False
         if result is None:
             self.owner.info("Could not refresh. Reopen this chat to check the reply.")
@@ -622,7 +720,7 @@ class ChatView(Gtk.Box):
         ):
             self.sync_attempts += 1
             if self.sync_attempts < 6:
-                self.watch()
+                self.watch(force=True)
             else:
                 self.owner.info("The server hasn’t synced this turn. Tap refresh to check it.")
             return False

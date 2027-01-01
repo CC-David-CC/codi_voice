@@ -2,7 +2,7 @@
 
 [Roadmap and app boundaries](docs/ROADMAP.md) · [Validation and benchmarks](docs/validation.md)
 
-Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on the same computer.
+Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on this computer or a named SSH host.
 
 **By default, every microphone take stays on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
 
@@ -18,7 +18,7 @@ Open **Office → Codi Voice**. Opening the app leaves the microphone off.
 | **Talk** | Ask aloud or type a question. Turn on **Hands-free turns** to listen again after each spoken reply. Switching away disarms hands-free mode. |
 | **Screen** | Tap **Choose window**, select the app and check the preview. Type or dictate a question. **Change or recapture** updates the snapshot. Use **Mark control** to locate a button or tap the preview to select a point yourself. |
 | **Meeting** | With everyone's permission, record the microphone and optionally the computer's playback. You can also open a 16-bit mono or stereo PCM WAV or paste text. Tap a speaker to name them and a time to hear the original audio. |
-| **Chats** | Select QCodex or Codex, open a saved chat or start a new one. Listen to a reply or dictate a message, then review it before sending. |
+| **Chats** | Select a computer, project and account. Open the native terminal or switch to a readable transcript. You can dictate and review a message in either view. |
 
 Swipe vertically over text to scroll. Tap **Select text** before dragging to highlight a passage for **Copy** or **Read aloud**. Choose **Done selecting** to go back to scrolling. A stationary tap still places the cursor, opens a speaker or plays a linked excerpt.
 
@@ -80,7 +80,8 @@ Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 ```bash
 sudo apt-get install git curl build-essential cmake ninja-build python3 python3-gi \
   python3-cairo python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
-  x11-utils libxtst6 pulseaudio-utils libvulkan1 mesa-vulkan-drivers
+  x11-utils libxtst6 pulseaudio-utils libvulkan1 mesa-vulkan-drivers \
+  gir1.2-vte-2.91 openssh-client
 git clone https://github.com/CC-David-CC/codi_voice.git
 cd codi_voice
 python3 tools/setup.py
@@ -107,15 +108,24 @@ Bind one of these commands in your desktop's keyboard settings. No global shortc
 
 ## Saved conversations
 
+![A local test conversation in the embedded terminal](docs/terminal.png)
+
+1. Open **Chats** and tap the computer and project name above the list. **All projects** lists the account's conversations across projects. New chats request workspace write access in `~/Projects` and any additional folders you explicitly include. **Use only** selects one folder and filters the list by that working directory. Existing chats keep their server context and permissions.
+2. Choose **QCodex** or **Codex**. Use **Recent**, **Archived**, title search and **More chats** to find a conversation or tap **New chat**. Opening a listing doesn't resume a task. Archived and child conversations are view-only.
+3. **Open terminal** or **Resume terminal** starts the installed native client inside Codi. Use the native prompts for tools, approvals, shortcuts and interruptions. Type directly or choose **Dictate → Insert text**. Check the destination, prompt and text. Dictation inserts a single line. Press **Enter** separately to submit. Normal keys go straight to the terminal and can act immediately. **Keyboard** toggles the optional Onboard keyboard. **Expand** hides the sidebar. **Restore** brings it back.
+4. **Transcript** shows the same thread in a readable layout. **Earlier** loads more messages. **Read aloud** speaks selected text or the latest answer locally. The reader displays user and assistant text and placeholders for attachments. It omits command output, private reasoning and inline media. **Review & send** checks the destination and sends the reviewed text. **Review update** adds guidance to the same active turn if the server accepts it. A setting can read new replies to your own sends while the conversation has focus.
+
 ![A synthetic QCodex conversation and a local draft waiting for review](docs/chats.png)
 
-Open **Chats**, choose a server, then use **Recent**, **Archived**, title search and **More chats**. Codi lists the selected local profile's saved conversations across projects. This does not sync another computer or the ChatGPT website. **Earlier** loads older turns. Only user and assistant text and attachment placeholders appear. Command results, private reasoning and inline media are omitted.
+New saved chats use workspace-write with on-request approval. The runtime may still read other files or use temporary directories. A project choice is a working scope, not a security boundary. Review the provider's permission and trust prompts. The account may use credits. If a different client owns a pending prompt, return to that client.
 
-**Read aloud** speaks the selection or latest reply locally. To hear new replies to your own sends while the conversation has focus, enable the Chats option under **Settings**. Each server and conversation has its own in-memory draft. Dictate or type, then use **Review & send** to check the server, conversation, project and text. Only the reviewed text goes into the new chat message. The selected provider can use account credits.
+Drafts are separate by computer, provider and chat or new project selection. Switching views keeps a running terminal. Closing a terminal loses unsubmitted terminal input. The app server may keep working. Codi never automatically resends a prompt after a disconnect. Reopen or refresh and check the last turn first.
 
-- **New chat** starts a saved conversation on first send, using Codi's own workspace and a read-only file sandbox.
-- Continuing a project uses its context, tools and permissions. **Review update** adds guidance to a running task only when the server accepts input for the same turn. Use the original client for approvals, other input requests or cancelling a task.
-- Archived and child conversations are view-only. Codi checks the destination before sending. It never retries a send automatically. If the connection drops or you stop waiting, refresh before trying again. An accepted task can continue when you close Codi.
+### Another computer
+
+On the client, install the native runtime for the account you want to use. Sign in on the target machine. Verify key-based SSH with a trusted host key and Python 3 there. Open the computer picker, tap **Add server**, enter a friendly name and SSH alias or `user@host`, then **Check SSH → Test → Use selection**. **Test** checks both app servers without sending chat text. The alias, display name and folders stay in `~/.config/codi-voice/servers.json`. **Remove** forgets the entry in Codi and leaves SSH settings intact.
+
+The terminal runs on your device. It uses a private Unix socket forwarded over SSH to the other machine's app server. Project tools run on the selected machine. History and terminal content travel over that connection. Codi disables agent and X11 forwarding. It can start a temporary foreground app server if no managed daemon is available. A temporary server stops with its connection, which can interrupt a task. Keep it connected during work. The remote host needs a compatible runtime and a launcher under `~/.local/bin`. The one-off assistant buttons still use the local profiles.
 
 ### One-off requests and setup
 
@@ -137,7 +147,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - Local speech, vision and notes run on this computer. The local model listens on a private Unix socket and sleeps after two minutes idle. Codi installs no login service.
 - Capture brings the chosen app forward, checks its identity and reads its visible rectangle. A missed focus change stops capture. Overlays and notifications inside it can appear in the image. Keep sensitive material out of view. Review the image before sending. Leaving Screen clears its snapshot and conversation.
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
-- Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. Codi never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
+- Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. The paste shortcut never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
 - Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
 

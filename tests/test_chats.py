@@ -8,6 +8,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 from codi_voice import bridge, chats, engine, paths
+from codi_voice.workspace import Scope
 
 
 def row(product="QCodex", **changes):
@@ -54,7 +55,7 @@ class Server:
         self.listed = True
         self.on_resume = None
         self.dispatch = None
-        self.new_policy = "readOnly"
+        self.new_policy = "workspaceWrite"
 
     def call(self, method, params, *_):
         self.calls.append((method, params))
@@ -66,14 +67,19 @@ class Server:
             return {"data": [self.page]}
         if method in ("thread/start", "thread/resume"):
             if method == "thread/start":
-                self.row["cwd"] = str(paths.WORK)
+                self.row["cwd"] = params["cwd"]
             elif self.on_resume:
                 self.on_resume()
             return {
                 "thread": self.row,
                 "cwd": self.row["cwd"],
                 "modelProvider": self.row["modelProvider"],
-                "sandbox": {"type": self.new_policy},
+                "sandbox": {
+                    "type": self.new_policy,
+                    "writableRoots": params.get("runtimeWorkspaceRoots", [])[1:],
+                },
+                "runtimeWorkspaceRoots": params.get("runtimeWorkspaceRoots"),
+                "approvalPolicy": "on-request",
             }
         if method in ("turn/start", "turn/steer"):
             if self.dispatch:
@@ -91,7 +97,7 @@ class Server:
 class Library(unittest.TestCase):
     def test_product_and_account_filters_even_on_unexpected_rows(self):
         for product in bridge.PROVIDERS:
-            server = Mock(product=product)
+            server = Mock(host="local", product=product)
             server.call.return_value = {
                 "data": [row(product), row(product, modelProvider="other"), row(product, ephemeral=True)],
                 "nextCursor": "older",
@@ -110,7 +116,7 @@ class Library(unittest.TestCase):
             self.assertTrue(params["includeAttachedThreads"])
 
     def test_history_is_read_only_ordered_and_speech_safe(self):
-        s = Mock(product="Codex")
+        s = Mock(host="local", product="Codex")
         target = chats.Chat.parse("Codex", row("Codex"))
         latest = turn()
         latest["items"][0]["content"].extend(
@@ -150,7 +156,7 @@ class Library(unittest.TestCase):
         self.assertEqual(params["itemsView"], "summary")
 
     def test_steering_records_across_metadata_pages(self):
-        s = Mock(product="Codex")
+        s = Mock(host="local", product="Codex")
 
         def extra(source, kind, **record):
             return {
@@ -226,8 +232,9 @@ class Handoff(unittest.TestCase):
                     "thread/start",
                     {
                         "ephemeral": False,
-                        "cwd": str(paths.WORK),
-                        "sandbox": "read-only",
+                        "cwd": str(paths.HOME / "Projects"),
+                        "runtimeWorkspaceRoots": [str(paths.HOME / "Projects")],
+                        "sandbox": "workspace-write",
                         "approvalPolicy": "on-request",
                     },
                 ),
@@ -239,6 +246,42 @@ class Handoff(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "permissions"):
             chats.submit(server, None, "do something")
         self.assertFalse(server.sent())
+
+    def test_selected_project_or_all_with_consent(self):
+        for scope in (Scope("/p", ("/other",)), Scope("/p", ("/other",), "/p/photo")):
+            server = Server()
+            result = chats.submit(server, None, "hello", scope=scope)
+            self.assertEqual(result.chat.cwd, scope.cwd)
+            self.assertEqual(server.calls[0][1]["runtimeWorkspaceRoots"], list(scope.roots))
+            self.assertEqual(server.calls[0][1]["sandbox"], "workspace-write")
+            self.assertEqual(server.calls[0][1]["approvalPolicy"], "on-request")
+        self.assertEqual(scope.roots, ("/p/photo",))
+        filtered = Server()
+        self.assertFalse(chats.list_chats(filtered, cwd="/projects/elsewhere").chats)
+        self.assertEqual(filtered.calls[-1][1]["cwd"], "/projects/elsewhere")
+
+    def test_different_server_or_changed_roots_prevent_dispatch(self):
+        view = Server().open()
+        other = Server()
+        other.host = "elsewhere"
+        with self.assertRaises(RuntimeError):
+            chats.submit(other, view, "reply")
+        self.assertFalse(other.calls)
+        for value in ("readOnly", "dangerFullAccess", "externalSandbox"):
+            server = Server()
+            server.new_policy = value
+            with self.assertRaises(RuntimeError):
+                chats.submit(server, None, "apply changes")
+            self.assertFalse(server.sent())
+        with self.assertRaises(RuntimeError):
+            Scope("/selected").confirm(
+                dict(
+                    cwd="/selected",
+                    sandbox={"type": "workspaceWrite", "writableRoots": ["/other"]},
+                    runtimeWorkspaceRoots=["/selected"],
+                    approvalPolicy="on-request",
+                )
+            )
 
     def test_resume_revalidates_after_attach(self):
         s = Server()

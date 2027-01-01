@@ -41,7 +41,8 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 ## P4 · Codex and QCodex
 
 - [x] Browse each local account separately, dictate a draft, hear replies and review a message before sending.
-- [ ] Start with the two local app servers. Make it easy to name and test an additional host, keep account boundaries clear and show the destination on every review.
+- [x] Embed the native terminal, switch to a readable transcript in the same thread, and support All projects or one selected folder.
+- [x] Start with the two local app servers. Make it easy to name and test an additional host, keep account boundaries clear and show the destination on every review.
 - [ ] Answer questions about active workers, failed tests, blocked projects and proposed changes. Read results aloud when the user asks to follow a job.
 - [ ] Support reviewed instructions, cancellation and approvals where the server permits them. Preserve the native client’s authority and show an explicit handoff when required.
 

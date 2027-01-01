@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from gi.repository import Gdk, GLib, Gtk
 
-from codi_voice import bridge, chats
+from codi_voice import bridge, chats, paths, servers
 from codi_voice.ui_parts import put, read
 
 
@@ -23,25 +23,28 @@ def check(w, output, pump, save_window):
         ("Compare two approaches", "Desktop"),
         ("Set up a new project", "Samples"),
     ]
+    base = paths.HOME / "Projects"
+    for _, folder in samples:
+        (base / folder).mkdir(parents=True, exist_ok=True)
 
     @contextmanager
     def connect(product, *_args, **_kwargs):
         yield product
 
-    def listing(product, archived=False, search="", cursor=None):
+    def listing(product, archived=False, search="", cursor=None, cwd=None):
         threads = tuple(
             chats.Chat(
                 product,
                 str(n),
                 title,
-                "/projects/" + cwd,
+                str(base / folder),
                 "Test model",
                 "active" if n == 1 else "idle",
                 now - 600 * n,
                 archived,
             )
-            for n, (title, cwd) in enumerate(samples)
-            if search.casefold() in title.casefold()
+            for n, (title, folder) in enumerate(samples)
+            if search.casefold() in title.casefold() and (not cwd or str(base / folder) == cwd)
         )
         return chats.ChatList(threads, None)
 
@@ -68,7 +71,7 @@ def check(w, output, pump, save_window):
             )
         return chats.History(chat, tuple(msgs), None, msgs[-1].turn_id, "completed")
 
-    def send(product, shown, text):
+    def send(product, shown, text, **kwargs):
         assert shown.chat.product == product and product == "QCodex"
         requests.append(text)
         return chats.Receipt(shown.chat, "2", False, "draft")
@@ -104,6 +107,66 @@ def check(w, output, pump, save_window):
         wait()
         pane = w.chat
         assert pane.product == "QCodex" and len(pane.entries) == 6 and not pane.view
+        assert pane.terminals.enabled and pane.terminals.launch.get_mapped()
+        save_window(w, output / "New-chat.png")
+
+        def descendants(widget):
+            yield widget
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    yield from descendants(child)
+
+        def select_scope(folder):
+            attempt = []
+
+            def respond():
+                attempt.append(1)
+                for dlg in Gtk.Window.list_toplevels():
+                    if not isinstance(dlg, Gtk.Dialog) or dlg.get_title() != "Computer and projects":
+                        continue
+                    if len(attempt) > 35:
+                        dlg.response(Gtk.ResponseType.CANCEL)
+                        return False
+                    if not dlg.get_widget_for_response(Gtk.ResponseType.OK).get_sensitive():
+                        return True
+                    for entry in descendants(dlg):
+                        if folder and getattr(entry, "path", None) == str(base / folder):
+                            entry.choose.clicked()
+                            break
+                        if (
+                            not folder
+                            and isinstance(entry, Gtk.ToggleButton)
+                            and entry.get_label() == "All projects"
+                        ):
+                            entry.clicked()
+                            break
+                    else:
+                        return True
+                    if not folder:
+                        pump(0.14)
+                        save_window(dlg, output / "Projects-chat.png")
+                    assert dlg.get_size().height < Gdk.get_default_root_window().get_height()
+                    dlg.response(Gtk.ResponseType.OK)
+                    return False
+                return True
+
+            GLib.timeout_add(235, respond)
+            pane.location.clicked()
+            wait()
+            assert pane.machine.scope.selected == (str(base / folder) if folder else "")
+            assert servers.Machines().current.scope == pane.machine.scope
+
+        put(pane.draft, "For all projects")
+        select_scope("Desktop")
+        assert len(pane.entries) == 2 and not read(pane.draft)
+        put(pane.draft, "For one project")
+        select_scope("")
+        assert len(pane.entries) == 6 and read(pane.draft) == "For all projects"
+        put(pane.draft, "")
+        print("Verified project picker, filter, persistence and separate drafts")
+        pane.switcher.clicked()
+        wait()
+        assert not pane.terminals.enabled
         assert not pane.speak.get_has_tooltip()
         assert "Speak selected text" in pane.speak.get_accessible().get_description()
         # Simulate the pointer left behind after a touchscreen tap.

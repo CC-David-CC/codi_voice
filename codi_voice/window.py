@@ -124,7 +124,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         gap = 9 if self.compact else 18
         body = column(gap)
         self.add(pad(body, gap + 5))
-        head = add(body, row(14))
+        head = self.top_box = add(body, row(14))
         logo_size = 44 if self.compact else 56
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ICON), logo_size, logo_size, True)
         add(head, Gtk.Image.new_from_pixbuf(pix))
@@ -149,7 +149,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             "All microphone recordings are saved locally. Open or transcribe them here."
         )
         self.pref = add(head, button("Settings", self.preferences, "preferences-system-symbolic", "plain"))
-        tabs = add(body, row(4))
+        tabs = self.tabs_box = add(body, row(4))
         tabs.set_name("tabs")
         tabs.set_homogeneous(True)
         self.tabs = {}
@@ -345,6 +345,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
     def selection_mode(self):
         active = self.select_text.get_active()
+        if self.mode == "Chats":
+            self.chat.terminals.sync()
+            if not active and self.chat.terminals.current:
+                self.chat.terminals.current.term.unselect_all()
         self.select_text.set_label("Done selecting" if active else "Select text")
         self.info(
             "Drag to select text. Tap Done selecting to scroll again."
@@ -679,7 +683,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("Could not save a bookmark. Recording continues.")
 
     def toggle_mic(self):
-        if self.mode == "Chats" and not self.chat.mic.get_visible():
+        if self.mode == "Chats" and (self.chat.machines.error or not self.chat.mic.get_visible()):
             return
         if self.recording:
             self.finish.set()
@@ -1248,7 +1252,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return True
         self.closing = True
         self.meetings.close()
-        self.chat.cancel_watch()
+        self.chat.close()
         self.stop.set()
         self.finish.set()
         self.backend.close()

@@ -1,0 +1,148 @@
+"""Exercise the native renderer on the disposable desktop and a synthetic provider."""
+
+from __future__ import annotations
+
+import os
+import time
+from functools import cache
+from pathlib import Path
+
+import gi
+
+gi.require_version("Vte", "2.91")
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Vte
+
+from codi_voice import paths
+from codi_voice.ui_parts import read, setup_styles
+from codi_voice.window import VoiceWindow
+from tests.desktop_check import pump, save_window
+from tests.interaction_ui import drag
+
+
+@cache
+def application():
+    app = Gtk.Application(
+        application_id="io.github.ccdavidcc.TerminalTest", flags=Gio.ApplicationFlags.NON_UNIQUE
+    )
+    app.register(None)
+    setup_styles()
+    return app
+
+
+def exercise(product, home, requests):
+    assert os.environ.get("CODI_QA") == "1" and str(paths.HOME) == "/home/tester"
+    assert os.environ["DISPLAY"] not in (":0", ":0.0")
+    binary = home / "packages/app-server-daemon/current/bin/codex"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.symlink_to("/opt/app-server-under-test")
+    (paths.HOME / "Projects").mkdir(exist_ok=True)
+    output = Path("/opt/results")
+    w = VoiceWindow(application())
+    p = w.chat
+    p.product = product
+    p._select_switches()
+    w.choose("Chats")
+    pump(0.5)
+    book = p.terminals
+
+    def wait(done, seconds=10):
+        cutoff = time.monotonic() + seconds
+        while time.monotonic() < cutoff:
+            pump(0.09)
+            if done():
+                return
+        save_window(w, output / (product + "-fail.png"))
+        raise AssertionError((w.status.get_text(), term_text()[-220:]))
+
+    def term_text():
+        return book.current.term.get_text_format(Vte.Format.TEXT) if book.current else ""
+
+    def response():
+        for dlg in Gtk.Window.list_toplevels():
+            if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "Review terminal text":
+                dlg.response(Gtk.ResponseType.OK)
+                return False
+        return True
+
+    try:
+        wait(lambda: not w.busy)
+        assert not p.view
+        book.launch.clicked()
+        wait(lambda: bool(book.current), 20)
+        seen = set()
+
+        def attached():
+            text = term_text().lower()
+            for title in ("trust this folder", "no longer available"):
+                if title in text and title not in seen:
+                    seen.add(title)
+                    book.keypress(b"\r")
+                    return False
+            return bool(book.current and book.current.link.binding.attached and p.view)
+
+        wait(attached, 30)
+        pump(1.1)
+        print(
+            "Verified embedded",
+            product,
+            "attached",
+            book.current.term.get_column_count(),
+            "columns",
+            book.current.term.get_row_count(),
+            "rows",
+        )
+        assert w.get_size().height < Gdk.get_default_root_window().get_height()
+        assert book.current.term.get_row_count() >= 12
+        assert book.expanded == w.compact and p.keyboard.get_mapped()
+        key = p.view.chat.key
+        text = "Check this synthetic session."
+        before = len(requests)
+        w.received(text)
+        pump(0.38)
+        assert p.primary.get_label() == "Insert text" and p.primary.get_sensitive()
+        GLib.timeout_add(165, response)
+        p.primary.clicked()
+        pump(0.47)
+        assert not read(p.draft)
+        save_window(w, output / (product + "-draft.png"))
+        assert "synthetic" in term_text() and len(requests) == before, (term_text()[-200:], len(requests))
+        assert w.get_size().height < Gdk.get_default_root_window().get_height()
+        book.keypress(b"\r")
+        wait(lambda: "local fixture" in term_text(), 60)
+        wait(lambda: p.view and p.view.latest_reply and p.view.chat.title != "Untitled chat", 12)
+        assert p.view.chat.key == key
+        pump(0.45)
+        save_window(w, output / (product + "-terminal.png"))
+        if not book.expanded:
+            p.expand.clicked()
+        pump(0.4)
+        assert not p.sidebar.get_visible()
+        save_window(w, output / (product + "-large.png"))
+        term = book.current.term
+        adjustment = term.get_vadjustment()
+        previous = adjustment.get_value()
+        drag(term, pump, (0.41, 0.2), (0.43, 0.83))
+        assert not term.get_has_selection()
+        if previous > 0:
+            assert adjustment.get_value() < previous
+        book.current.swipe.cancel()
+        adjustment.set_value(adjustment.get_upper())
+        p.expand.clicked()
+        pump(0.2)
+        p.switcher.clicked()
+        wait(lambda: not w.busy and "local fixture" in read(p.transcript))
+        assert p.view.chat.key == key and p.sidebar.get_visible()
+        save_window(w, output / (product + "-transcript.png"))
+        p.switcher.clicked()
+        pump(0.5)
+        assert book.current and book.current.key == key and "local fixture" in term_text()
+        print(
+            "Verified embedded",
+            product,
+            "review, insert without submit, send, reply, expand and switch within one thread",
+        )
+    finally:
+        w.close()
+        pump(0.4)
