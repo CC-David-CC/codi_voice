@@ -72,6 +72,7 @@ Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate l
 | `control` | Enables the reviewed click path. Requires screen. |
 | `paste` | Enables reviewed paste into another application. |
 | `files` | Enables Codi's WAV import, text and support report export dialogs and file-manager shortcuts. |
+| `project_backup` | Allows full [encrypted project backups](backups.md), verification and restore. Requires `files`. Omitted from every managed example. Separate backup files may outlive the source's retention deadline. |
 | `agent_tasks` | Enables one-off and saved assistant instructions. Requires a provider. These can use project tools, account credits and networks. |
 | `agent_activity` | Enables Work for a permitted provider. Reads job status, assistant messages, file-change records and recent event data. That data can include sensitive commands and output. Supports local speech, including one-time completion announcements. |
 | `agent_interrupt` | Allows reviewed interruption of a single active turn, including turns started in another client. Requires `agent_tasks` and `agent_activity`. The example policies omit this capability. |
@@ -80,6 +81,8 @@ Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate l
 | `terminal` | Embeds the native client with its own input, commands, permissions, login behavior and approvals. Requires agent tasks. |
 
 Each permission covers a Codi feature. In particular, disabling file dialogs, desktop paste, screen sharing or terminal embedding is not data loss prevention. Users can copy text, and an enabled agent can access other data and services through its own tools. Terminal input travels directly to the native client. Disable providers entirely when external inference is unacceptable. Keep local-only machines offline through independent network controls. An alias allowlist alone cannot constrain a user who controls the SSH client configuration.
+
+Managed backup access needs its own review. Encrypted project copies include deleted wording in prior revisions and can remain after audio expiry. Restoring gives new local audio the destination's retention period. Establish approved destinations, key custody, recovery drills and disposal rules before granting access. See [the backup guide](backups.md).
 
 ### Approval boundaries
 

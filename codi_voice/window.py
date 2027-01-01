@@ -851,7 +851,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.info("Stopping…")
             threading.Thread(target=self.backend.interrupt, daemon=True).start()
 
-    def run_job(self, status, work, success, *, remote=None, on_error=None):
+    def run_job(self, status, work, success, *, remote=None, on_error=None, committed=False, discard=None):
         if self.busy:
             return
         self.job_id += 1
@@ -865,6 +865,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             def deliver():
                 if not self.closing and self.job_id == job_id:
                     fn(*args)
+                elif discard and fn is finished and args[0] is not None:
+                    discard(args[0])
                 return False
 
             GLib.idle_add(deliver)
@@ -873,7 +875,11 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.recording = False
             self.set_busy(False)
             self.refresh()
-            if error or token.is_set():
+            # A durable operation can finish just before Stop reaches GTK.
+            # Acknowledge the committed result so users do not retry it.
+            if error or (token.is_set() and not committed):
+                if discard and result is not None:
+                    discard(result)
                 self.hands.set_active(False)
                 (on_error or self.info)("Stopped." if token.is_set() else error)
                 return

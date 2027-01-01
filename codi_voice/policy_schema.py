@@ -22,6 +22,7 @@ CAPABILITIES = frozenset(
         "control",
         "paste",
         "files",
+        "project_backup",
         "terminal",
         "agent_tasks",
         "agent_activity",
@@ -134,6 +135,8 @@ def parse(raw):
         raise Invalid("Learning suggestions requires dictionary access.")
     if "undo_paste" in allow and "paste" not in allow:
         raise Invalid("Undoing a paste requires paste access.")
+    if "project_backup" in allow and "files" not in allow:
+        raise Invalid("Project backups require file access.")
     if "screen" not in allow and allow & {"control", "share_image"}:
         raise Invalid("Click control and image sharing require screen permission.")
     if "agent_tasks" not in allow and allow & {"terminal", "share_image"}:

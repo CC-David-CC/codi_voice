@@ -61,6 +61,7 @@ class Meetings:
 
     def check_archive(self, protected, started):
         report = archive.Maintenance()
+        report.failed += self.store.restore_issues
         recovered = []
         try:
             recovered = archive.maintain(protected, report=report, stop=self.check_stop, started=started)
@@ -369,5 +370,5 @@ class Meetings:
         if self.token:
             # Leave the durable job in 'running' so the next launch resumes it.
             self.token.set()
-        elif self.store and not self.owner.recording and not self.worker.is_alive():
+        elif self.store and not self.owner.busy and not self.worker.is_alive():
             self.store.release()

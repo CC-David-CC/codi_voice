@@ -28,6 +28,16 @@ class Projects(unittest.TestCase):
         self.text = "[00:00 · Speaker 1 · Microphone] Welcome.\n\n[00:07 · David (Speaker 2) · Microphone] I'll bring the cameras on Friday."
         self.doc = projects.append_transcript(projects.blank(), self.text, self.tracks)
 
+    def test_same_revision_with_different_json_order_never_counts_as_an_edit(self):
+        self.store.save(self.key, self.doc)
+        revision = self.store.history(self.key)[0]
+        legacy = dict(reversed(self.doc.items()))
+        legacy["links"] = [dict(reversed(v.items())) for v in self.doc["links"]]
+        with self.store.session() as db:
+            db.execute("UPDATE revisions SET data=? WHERE id=?", (projects.pack(legacy), revision["id"]))
+        self.assertFalse(self.store.save(self.key, self.doc))
+        self.assertEqual(self.store.history(self.key), [revision])
+
     def test_history_and_search_survive_reopen(self):
         self.store.save(self.key, self.doc)
         self.assertFalse(self.store.save(self.key, self.doc))

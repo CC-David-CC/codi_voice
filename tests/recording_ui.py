@@ -285,7 +285,10 @@ def check(w, output, pump, save_window):
                     pages = next(
                         c for c in dlg.get_content_area().get_children() if isinstance(c, Gtk.Notebook)
                     )
-                    assert pages.get_n_pages() == 5
+                    assert [
+                        pages.get_tab_label(pages.get_nth_page(i)).get_text()
+                        for i in range(pages.get_n_pages())
+                    ] == ["Projects", "Notes", "Review", "Audio", "History", "Backups"]
                     save_window(dlg, output / "Projects.png")
                     pages.set_current_page(2)
                     GLib.timeout_add(180, fix_category, dlg, pages.get_nth_page(2))

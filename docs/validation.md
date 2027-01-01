@@ -78,6 +78,18 @@ The touchscreen check leaves the pointer over **Read aloud** for 950 ms. The des
 
 The swipe test sends real X11 button and motion events on a disposable display. It checks scrolling, selection mode, selective copy and tap-to-play. It exercises the pointer compatibility path. The built-in digitizer still needs a hands-on check. The window picker must return the exact chosen X11 window and attach the image to the local question. Set `CODI_TEST_LOCAL_MODEL="$app"` on the GUI command to run that interaction through the installed model. The Ally's Qwen read the correct owner and build number. In a separate, authorized live test, the QCodex account also read both fields in a synthetic window. The automated suite sends no requests to a hosted model.
 
+### Encrypted project recovery
+
+```bash
+"$app/venv/bin/python" -m unittest -v tests.test_backup
+GTK_USE_PORTAL=0 CODI_TEST_BACKUP=1 G_DEBUG=fatal-criticals bash tests/check-gui.sh "$out/project"
+"$app/venv/bin/python" -m tests.backup_large "$HOME"
+```
+
+The last command needs an existing scratch volume with more than 5 GiB free. It creates a temporary directory there and writes generated non-speech PCM directly to two full-duration WAVs. On the Ally the 929,392,767-byte backup took 1.26 s to create with readback, 0.55 s to open and verify and 0.82 s to restore. Peak process memory was 123.6 MiB. The comparison checked the hashes of both four-hour files, 7,200 linked timestamps, 102 note references, bookmarks and five revisions in a second library. These are one run's local filesystem timings with possible caching. They measure file handling separately from recording or recognition.
+
+The desktop test exercises the real Projects notebook, system file chooser, masked entries, confirmation mismatch, verification without import, restoring an independent copy, playback behind an action and absence of the feature under a files-only policy. It passed on the compact and full-size development displays and on the Ally's isolated test display. The unit fixtures check cross-library replay with disconnected originals, matching timestamps, changed media, received retention, canceled or interrupted copies, simulated space and database failures, existing destinations, format limits, passphrase and integrity errors, and cleanup after killing the process during audio and database writes. These checks do not establish independent security review. See [the backup guide](backups.md).
+
 ### Storage failures and recovery
 
 ```bash

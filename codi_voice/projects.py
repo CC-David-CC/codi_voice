@@ -66,8 +66,8 @@ class Unreadable(ValueError):
         )
 
 
-def pack(data):
-    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
+def pack(data, *, canonical=False):
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False, sort_keys=canonical).encode()
     if len(raw) > MAX_RECORD:
         raise ValueError("This meeting record is too large. Use a new project.")
     return zlib.compress(raw, level=2)
@@ -202,6 +202,7 @@ class Store:
         self.root = paths.private(root or paths.DATA / "meetings")
         self.path = self.root / "projects.sqlite3"
         self._lease = None
+        self.restore_issues = 0
         if reserve:
             self.reserve()
         try:
@@ -251,6 +252,8 @@ class Store:
                 folder TEXT NOT NULL, take TEXT, state TEXT NOT NULL, created REAL,
                 options TEXT, message TEXT DEFAULT '');
             CREATE INDEX IF NOT EXISTS by_job ON jobs(project,created);
+            CREATE TABLE IF NOT EXISTS restoring(
+                folder TEXT PRIMARY KEY, take TEXT UNIQUE NOT NULL, token TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS progress(
                 job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, key TEXT, data BLOB,
                 PRIMARY KEY(job,key));
@@ -326,7 +329,7 @@ class Store:
                 yield dict(row)
 
     def save(self, key, doc, reason="Edited", job=None, summary=""):
-        packed = pack(doc)
+        packed = pack(doc, canonical=True)
         now = time.time()
         with self.session() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -342,8 +345,17 @@ class Store:
                 "SELECT data FROM revisions JOIN projects ON latest=revisions.id WHERE projects.id=?",
                 (key,),
             ).fetchone()
-            if prev and prev[0] == packed:
-                return False
+            if prev:
+                if prev[0] == packed:
+                    return False
+                # Earlier versions and the background recognizer may have
+                # written the same document fields in different orders.
+                try:
+                    if unpack(prev[0]) == doc:
+                        return False
+                except Unreadable:
+                    # An explicit restore may supersede damaged history.
+                    pass
             seq = db.execute(
                 "INSERT INTO revisions(project,created,reason,data) VALUES (?,?,?,?)",
                 (key, now, reason, packed),
@@ -444,10 +456,13 @@ class Store:
             policy.audit("discard_progress", "Meeting")
 
     def recover(self):
+        from .project_backup import cleanup
+
         temporary = self._lease is None
         if temporary:
             self.reserve()
         try:
+            self.restore_issues = cleanup(self)
             with self.session() as db:
                 db.execute("UPDATE jobs SET state='queued', message='Resuming' WHERE state='running'")
                 db.execute(

@@ -21,9 +21,12 @@ def identity(stream):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def inspect(stream):
+def inspect(stream, *, offset=0, length=None):
+    """Inspect a standalone WAV or a bounded extent of an authenticated project."""
     start = identity(stream)
-    size = start[2]
+    size = start[2] if length is None else length
+    if offset < 0 or size < 44 or offset + size > start[2]:
+        raise ValueError(BAD_FILE)
 
     def block(n):
         data = stream.read(n)
@@ -31,7 +34,7 @@ def inspect(stream):
             raise ValueError(BAD_FILE)
         return data
 
-    stream.seek(0)
+    stream.seek(offset)
     kind, declared, media = struct.unpack("<4sI4s", block(12))
     if kind != b"RIFF" or media != b"WAVE":
         raise ValueError(BAD_FORMAT)
@@ -40,10 +43,10 @@ def inspect(stream):
     params = None
     audio_bytes = 0
     chunks = 0
-    while stream.tell() < size:
+    while stream.tell() - offset < size:
         chunks += 1
         tag, length = struct.unpack("<4sI", block(8))
-        next_at = stream.tell() + length + (length & 1)
+        next_at = stream.tell() - offset + length + (length & 1)
         if next_at > size or chunks > MAX_CHUNKS:
             raise ValueError(BAD_FILE)
         if tag == b"fmt ":
@@ -66,13 +69,13 @@ def inspect(stream):
             audio_bytes = length
         if next_at - audio_bytes > MAX_META:
             raise ValueError("The WAV has too much metadata. Export just the PCM recording.")
-        stream.seek(next_at)
+        stream.seek(offset + next_at)
     if not params or not audio_bytes:
         raise ValueError(BAD_FILE)
     channels, rate, frame = params
     if audio_bytes > frame * rate * MAX_DURATION:
         raise ValueError("Choose a recording up to four hours long.")
-    stream.seek(0)
+    stream.seek(offset)
     try:
         with wave.open(stream, "rb") as src:
             if (src.getnchannels(), src.getframerate(), src.getsampwidth(), src.getnframes()) != (
@@ -86,7 +89,7 @@ def inspect(stream):
         raise ValueError(BAD_FORMAT) from exc
     if identity(stream) != start:
         raise ValueError("The recording changed while it was being opened. Try again.")
-    stream.seek(0)
+    stream.seek(offset)
     return start
 
 

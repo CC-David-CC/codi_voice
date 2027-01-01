@@ -83,6 +83,7 @@ def requirements():
         ("chat", "websockets"),
         ("runtime", "gi"),
         ("runtime", "cairo"),
+        ("runtime", "cryptography"),
     ):
         yield group, name, module(name)
 

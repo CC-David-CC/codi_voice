@@ -116,6 +116,18 @@ Codi reopens the last meeting when you return to **Meeting**. **New** starts a s
 
 **Pause job** stops background transcription while keeping finished clips. **Resume meeting** continues it. You can work in other tabs during transcription. After a restart Codi picks up unfinished jobs, leaves manually paused ones paused and recovers interrupted recordings for review. Use **Recordings** to transcribe a recovered recording when ready. Recovery never starts a microphone.
 
+### Back up or move a meeting
+
+1. Open the saved meeting. Finish or pause transcription. Choose **Projects → Backups → Back up open meeting**.
+2. Choose a new filename and a long, unique passphrase. Save the passphrase separately. **Codi cannot recover it.** Keep the encrypted `.codi` file on an approved backup drive. Codi reads the completed file back before publishing it.
+3. On the receiving installation, choose **Meeting → Projects → Backups → Verify or restore**. Use a file you trust. Enter the passphrase, check its details and choose **Verify only** or **Restore a copy**.
+
+![Reviewing an encrypted project before restoring a new copy](docs/restore.png)
+
+The backup includes the saved tracks, their bookmarks, earlier text and names, notes and revision history. This can include information you removed from the latest transcript. Transcription progress, other projects, sign-ins and preferences stay on the original computer. Missing or changed originals can block a complete backup. You can still use **Save** for the current text.
+
+The receiving library creates a new project with its own recordings. Restored working files use ordinary local storage. The receiving device's retention setting applies to the new audio. Project deletion and audio expiry do not remove separate backup files. See the [backup guide](docs/backups.md) for space requirements, limits and recovery.
+
 ### If a meeting needs recovery
 
 | What you see | What to do |
@@ -172,7 +184,7 @@ Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 
 ```bash
 sudo apt-get install git curl build-essential cmake ninja-build python3 python3-gi \
-  python3-cairo python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
+  python3-cairo python3-gi-cairo python3-cryptography gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
   x11-utils libxtst6 pulseaudio-utils libpulse-dev libvulkan1 mesa-vulkan-drivers \
   gir1.2-vte-2.91 gir1.2-atspi-2.0 libxcb1 openssh-client
 git clone https://github.com/CC-David-CC/codi_voice.git

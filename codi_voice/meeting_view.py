@@ -7,7 +7,7 @@ import time
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import archive, audio, evidence, projects
+from . import archive, audio, backup_view, evidence, policy, projects
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
 
 
@@ -286,8 +286,11 @@ def library(w):
     if revs.get_children():
         revs.select_row(revs.get_children()[0])
 
+    if policy.allowed("project_backup") and policy.allowed("files"):
+        backup_view.page(w, page("Backups"), accept)
+
     def change_page(_, widget, index):
-        ok.set_label(("Open project", "Save notes", "Save categories", "Done", "Done")[index])
+        ok.set_label(("Open project", "Save notes", "Save categories", "Done", "Done", "Done")[index])
         ok.set_sensitive(bool(listing.get_selected_row()) if not index else True)
 
     pages.connect("switch-page", change_page)
@@ -364,6 +367,8 @@ def library(w):
         state.open_dialog = False
     if not action:
         w.info("Meeting saved.")
+    elif action[0] in ("backup", "verify_backup"):
+        backup_view.begin(w, action[0] == "backup")
     elif action[0] == "open":
         if state.load(action[1]):
             w.info("Opened the saved meeting.")
