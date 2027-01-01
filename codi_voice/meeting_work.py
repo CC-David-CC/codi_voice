@@ -340,11 +340,12 @@ class Meetings:
                     if not projects.unchanged(item, signature):
                         raise ValueError("The audio changed. Check Recordings before transcribing again.")
                     doc = projects.append_transcript(self.store.read(key), text, tracks)
+                    saved = self.store.save(key, doc, "Added recording", job=uid, summary=summary)
                 except ValueError as exc:
                     self.store.state(uid, "failed", str(exc)[:160])
                     w.info(str(exc)[:160])
                 else:
-                    if self.store.save(key, doc, "Added recording", job=uid, summary=summary):
+                    if saved:
                         if current:
                             self.present(key, doc)
                         if not w.busy:

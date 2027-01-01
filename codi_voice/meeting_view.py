@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import archive, audio, backup_view, evidence, policy, projects
+from . import archive, audio, backup_view, engine, evidence, policy, presence, project_lists, projects
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
 
 
@@ -53,21 +54,27 @@ def replay(w, item):
     segment = evidence.clip(item["uid"], w.names.snapshot())
     if segment:
         source, start, seconds = segment
-        file = projects.resolve_link(source)
-        if file:
-            play(w, file, start, seconds, f"{item['category']} · {source['source']} · {source['time']}")
-        else:
-            w.info("The source recording is no longer available.")
+        play(w, source, start, seconds, f"{item['category']} · {source['source']} · {source['time']}")
     else:
         w.info("This line came from text. There is no linked recording.")
     return False
 
 
-def play(w, path, start, length, title):
+def play(w, source, start, length, title):
+    path = projects.resolve_link(source)
+    if not path:
+        w.info("The source recording is no longer available.")
+        return
     w.run_job(
         "Playing " + title,
         lambda stop, _: audio.play(
-            path, start, stop, lambda _: None, seconds=length, device=w.options["output"]
+            path,
+            start,
+            stop,
+            lambda _: None,
+            seconds=length,
+            device=w.options["output"],
+            expected=source.get("file"),
         ),
         lambda _: w.info("Finished playing this excerpt."),
     )
@@ -92,15 +99,96 @@ def assistant_reply(w, product, reply):
             w.info("Saved in Projects → Notes. Linked quotations are unchanged.")
 
 
-def review_table(content, rows, categories):
+def quote_details(owner, item, links, device):
+    """Hear a bounded excerpt without committing or leaving the review."""
+    dlg = Gtk.Dialog(title="Review quotation", transient_for=owner, modal=True, destroy_with_parent=True)
+    dlg.set_default_size(780, 420)
+    if owner.get_style_context().has_class("compact"):
+        dlg.get_style_context().add_class("compact")
+    dlg.add_button("Back to review", Gtk.ResponseType.CLOSE)
+    body = dlg.get_content_area()
+    body.set_spacing(12)
+    body.set_border_width(20)
+    excerpt = evidence.clip(item["id"], links) if item["id"] else None
+    description = [item["speaker"] or "Transcript"]
+    if excerpt:
+        source, start, seconds = excerpt
+        description.extend([source["time"], source["source"]])
+    heading = add(body, label(" · ".join(description), "title"))
+    heading.set_ellipsize(Pango.EllipsizeMode.END)
+    if excerpt:
+        take = add(body, label(Path(source["path"]).parent.name, "meta"))
+        take.set_ellipsize(Pango.EllipsizeMode.END)
+    panel, words, _ = editor("", False, "response")
+    words.get_accessible().set_name("Full quotation")
+    add(body, panel, True)
+    put(words, item["quote"])
+    controls = add(body, row())
+    player = project_lists.Latest(dlg)
+    message = add(controls, label("", "meta", wrap=True), True)
+    message.set_width_chars(30)
+    message.set_max_width_chars(48)
+
+    def done(text):
+        listen.set_label("Play excerpt")
+        message.set_text(text)
+
+    def toggle():
+        if player.current:
+            player.cancel()
+            done("Stopped.")
+            return
+        guard = presence.Guard()
+
+        def play_source(stop):
+            path = projects.resolve_link(source)
+            if not path:
+                return "The original audio is missing or has changed."
+            if guard.expired():
+                return "Stopped."
+            try:
+                audio.play(
+                    path,
+                    start,
+                    stop,
+                    lambda _: None,
+                    seconds=seconds,
+                    device=device,
+                    expected=source.get("file"),
+                )
+            except engine.Cancelled:
+                return "Stopped."
+            except (ValueError, RuntimeError) as exc:
+                return str(exc)
+            return "Finished playing the excerpt."
+
+        listen.set_label("Stop")
+        message.set_text("Playing from " + audio.stamp(start))
+        player.run(play_source, done, lambda: done("Could not play this excerpt. Check the audio output."))
+
+    if excerpt:
+        listen = add(controls, button("Play excerpt", toggle, style="primary"))
+        message.set_text("Includes nearby speech for context.")
+    else:
+        message.set_text("This text has no linked recording.")
+    dlg.show_all()
+    try:
+        dlg.run()
+    finally:
+        dlg.destroy()
+
+
+def review_table(content, rows, categories, links, device):
     search = add(content, Gtk.SearchEntry())
     search.set_name("transcript-find")
+    search.get_accessible().set_name("Find a quotation")
     search.set_placeholder_text("Search for a quotation to include, move or remove")
     scroll = add(content, Gtk.ScrolledWindow(), True)
     scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     model = Gtk.ListStore(str, str, str, int)
     view = Gtk.TreeView(model=model)
     view.set_name("quotations")
+    view.get_accessible().set_name("Transcript quotations")
     view.set_fixed_height_mode(True)
     for i, (caption, width) in enumerate((("Category", 180), ("Source", 185), ("Transcript", 300))):
         cell = Gtk.CellRendererText()
@@ -134,24 +222,54 @@ def review_table(content, rows, categories):
     apply = add(line, button("Apply", assign))
     apply.set_sensitive(False)
 
+    def inspect():
+        _, it = view.get_selection().get_selected()
+        if it is not None:
+            quote_details(content.get_toplevel(), rows[model[it][3]], links, device)
+
+    details = add(line, button("View source", inspect))
+    details.set_sensitive(False)
+    view.connect("row-activated", lambda *_: inspect())
+
     def changed(selection):
         _, it = selection.get_selected()
         apply.set_sensitive(it is not None)
+        details.set_sensitive(it is not None)
         if it is not None and model[it][0] in evidence.SECTIONS:
             select.set_active(evidence.SECTIONS.index(model[it][0]))
 
     view.get_selection().connect("changed", changed)
 
+    def display(matches):
+        model.clear()
+        scroll.get_vadjustment().set_value(0)
+        for index in matches:
+            item = rows[index]
+            category = categories.get(evidence.key(item), "—")
+            speaker = (item["time"] or "Text") + " " + item["speaker"]
+            model.append((category, speaker, item["quote"], index))
+        view.set_sensitive(True)
+
+    pages = project_lists.Pages(content, "quotations", display, limit=120)
+
     def populate(*_):
         query = search.get_text().strip().casefold()
-        model.clear()
+        if not query:
+            pages.reset(range(len(rows)))
+            return
+        matches = []
         for index, item in enumerate(rows):
             category = categories.get(evidence.key(item), "—")
             speaker = (item["time"] or "Text") + " " + item["speaker"]
-            if query and query not in (category + " " + speaker + " " + item["quote"]).casefold():
-                continue
-            model.append((category, speaker, item["quote"], index))
+            if query in (category + " " + speaker + " " + item["quote"]).casefold():
+                matches.append(index)
+        pages.reset(matches)
 
+    def reset(*_):
+        pages.reset(())
+        view.set_sensitive(False)
+
+    search.connect("changed", reset)
     search.connect("search-changed", populate)
     populate()
 
@@ -161,12 +279,32 @@ def library(w):
     if w.busy or not state.flush():
         return
     state.open_dialog = True
+    try:
+        open_library(w, state)
+    except OSError, sqlite3.Error, ValueError, OverflowError:
+        w.info("Could not open the meeting library. Check storage and try again.")
+    finally:
+        state.open_dialog = False
+
+
+def open_library(w, state):
     dlg, body, ok = dialog(
         w, "Meeting projects", "Open project", width=995, height=532 if w.compact else 705
     )
     if w.compact:
         dlg.get_style_context().add_class("compact")
-    title = add(body, label(state.store.title(state.key) or "Meeting projects", "title"))
+    try:
+        action = show_library(w, state, dlg, body, ok)
+    finally:
+        dlg.destroy()
+    state.open_dialog = False
+    if action is not None:
+        finish_library(w, state, action)
+
+
+def show_library(w, state, dlg, body, ok):
+    initial_title = state.store.title(state.key)
+    title = add(body, label(initial_title or "Meeting projects", "title"))
     title.set_ellipsize(Pango.EllipsizeMode.END)
     pages = add(body, Gtk.Notebook(), True)
     problem = add(body, label("", "notice", wrap=True))
@@ -217,108 +355,239 @@ def library(w):
     query.set_placeholder_text("Search meeting names, transcripts and notes")
     query.set_name("transcript-find")
     add(line, button("New", lambda: accept("new"), "list-add-symbolic"))
+
+    def forget():
+        chosen = listing.get_selected_row()
+        if chosen is not None and chosen.get_parent() == listing:
+            accept("forget", chosen.key)
+
     delete = add(
         line,
-        button("Delete", lambda: accept("forget", listing.get_selected_row().key), "user-trash-symbolic"),
+        button("Delete", forget, "user-trash-symbolic"),
     )
     listing = listbox(projects_page)
     listing.set_activate_on_single_click(False)
 
-    def populate(*_):
-        for child in listing.get_children():
-            listing.remove(child)
-        default = None
-        for item in store.list(query.get_text()):
-            r = entry(listing, item["title"], f"Updated {short(item['updated'])}", item["id"])
-            if not default or item["id"] == state.key:
-                default = r
-        listing.show_all()
-        if default:
-            listing.select_row(default)
-        ok.set_sensitive(bool(default))
-        delete.set_sensitive(bool(default))
+    empty = label("", "meta", align=0.5)
+    empty.show()
+    listing.set_placeholder(empty)
+    lookup = project_lists.Latest(dlg)
 
+    def selection(_, chosen):
+        if pages.get_current_page() == 0:
+            ok.set_sensitive(bool(chosen))
+        delete.set_sensitive(bool(chosen))
+
+    listing.connect("row-selected", selection)
+
+    def show_projects(rows):
+        selection(None, project_lists.replace_rows(listing, rows, entry, state.key))
+
+    directory = project_lists.Pages(projects_page, "projects", show_projects)
+
+    def invalidate(*_):
+        lookup.cancel()
+        empty.set_text("Searching…" if query.get_text() else "Opening projects…")
+        directory.reset(())
+
+    def populate(*_):
+        text = query.get_text().strip()
+
+        def collect(stop):
+            return [
+                (item["title"], f"Updated {short(item['updated'])}", item["id"])
+                for item in store.list(text, stop=stop)
+            ]
+
+        def ready(rows):
+            empty.set_text("No matching projects." if text else "No meetings saved yet.")
+            index = (
+                next((i for i, record in enumerate(rows) if record[2] == state.key), 0) if not text else 0
+            )
+            directory.reset(rows, index)
+
+        lookup.run(collect, ready, lambda: empty.set_text("Cannot read the project list. Try again."))
+
+    query.connect("changed", invalidate)
     query.connect("search-changed", populate)
-    listing.connect("row-activated", lambda _, r: accept("open", r.key))
+    query.get_accessible().set_name("Search meeting projects")
+    listing.connect(
+        "row-activated", lambda _, r: accept("open", r.key) if r.get_parent() == listing else None
+    )
+    invalidate()
     populate()
     notes = page("Notes")
     name = add(notes, Gtk.Entry())
     name.set_name("person")
     name.set_placeholder_text("Meeting name")
     name.set_max_length(125)
-    name.set_text(store.title(state.key))
+    name.set_text(initial_title)
     name.get_accessible().set_name("Meeting name")
     add(notes, label("Personal notes · saved with this project", "meta"))
     widget, memo, _ = editor("Add a decision, a deadline or a question…")
     add(notes, widget, True)
     put(memo, state.memo)
-    items = list(evidence.passages(read(w.draft), w.names.snapshot(), state.evidence))
+    items = []
     original = {evidence.key(e): e["category"] for e in state.evidence}
     changes = original.copy()
     review_page = page("Review")
-    review_table(review_page, items, changes)
     if state.recovery:
         notes.set_sensitive(False)
         review_page.set_sensitive(False)
     media = page("Audio")
     add(media, label("Tap a track or bookmark to hear the original audio.", "meta"))
     clips = listbox(media)
-    for job in reversed(store.jobs(state.key) if state.key else []):
-        try:
-            warnings = []
-            tracks = projects.tracks_for(job, warnings.append)
-        except ValueError, OSError:
-            entry(clips, job["folder"], "Audio unavailable", None)
-            continue
-        description = job["message"] or job["state"]
-        if warnings and warnings[0] not in description:
-            description = warnings[0] + " · " + description
-        for source, path in tracks.items():
-            entry(clips, f"{source} · {job['folder']}", description, (path, 0))
-            for n, at in archive.cues(path.parent, source):
-                entry(clips, f"Bookmark {n} · {audio.stamp(at)}", source, (path, at))
-    clips.connect("row-activated", lambda _, r: accept("play", *r.key) if r.key else None)
+    clips_status = label("Opening audio…", "meta", align=0.5)
+    clips_status.show()
+    clips.set_placeholder(clips_status)
+    audio_load = project_lists.Latest(dlg)
+    recordings = project_lists.Pages(
+        media, "tracks and bookmarks", lambda rows: project_lists.replace_rows(clips, rows, entry)
+    )
+
+    def collect_audio(stop):
+        rows = []
+        for job in reversed(store.jobs(state.key) if state.key else []):
+            if stop.is_set():
+                break
+            try:
+                warnings = []
+                tracks = projects.tracks_for(job, warnings.append)
+            except ValueError, OSError:
+                rows.append((job["folder"], "Audio unavailable", None))
+                continue
+            description = job["message"] or job["state"]
+            if warnings and warnings[0] not in description:
+                description = warnings[0] + " · " + description
+            for source, path in tracks.items():
+                link = dict(
+                    source=source, path=str(path), take=job["take"], file=projects.fingerprint(path)
+                )
+                rows.append((f"{source} · {job['folder']}", description, (link, 0, None)))
+                for n, at in archive.cues(path.parent, source):
+                    rows.append(
+                        (f"Bookmark {n} · {audio.stamp(at)}", f"{source} · {job['folder']}", (link, at, 20))
+                    )
+        return rows
+
+    def show_clips(rows):
+        clips_status.set_text("No recordings in this meeting.")
+        recordings.reset(rows)
+
+    clips.connect(
+        "row-activated", lambda _, r: accept("play", *r.key) if r.get_parent() == clips and r.key else None
+    )
     revisions = page("History")
     split = add(revisions, row(), True)
     side = add(split, column())
     side.set_size_request(275, -1)
     revs = listbox(side)
-    restore = add(side, button("Restore revision", lambda: accept("restore", revs.get_selected_row().key)))
+    revision_load = project_lists.Latest(dlg)
+    preview_load = project_lists.Latest(dlg)
+    displayed = None
+
+    def restore_selected():
+        chosen = revs.get_selected_row()
+        if chosen and chosen.get_parent() == revs and chosen.key == displayed:
+            accept("restore", displayed)
+
+    restore = add(side, button("Restore revision", restore_selected))
     restore.set_sensitive(False)
     preview, view, _ = editor("Revisions appear after the first edit.", False, "response")
     add(split, preview, True)
 
     def display(_, r):
-        restore.set_sensitive(bool(r))
-        if r:
-            try:
-                doc = store.read(state.key, r.key)
-            except projects.Unreadable, sqlite3.Error:
-                restore.set_sensitive(False)
-                put(view, "This revision is unreadable. Choose an earlier version.")
-                return
-            put(view, "\n\n".join(doc[k] for k in ("memo", "notes", "text") if doc[k]))
+        nonlocal displayed
+        displayed = None
+        restore.set_sensitive(False)
+        preview_load.cancel()
+        put(view, "Opening revision…" if r else "")
+        if not r:
+            return
+        key = r.key
+
+        def collect(stop):
+            doc = store.read(state.key, key)
+            return "\n\n".join(doc[k] for k in ("memo", "notes", "text") if doc[k])
+
+        def ready(text):
+            nonlocal displayed
+            if revs.get_selected_row() == r:
+                put(view, text)
+                displayed = key
+                restore.set_sensitive(True)
+
+        preview_load.run(
+            collect, ready, lambda: put(view, "This revision is unreadable. Choose an earlier version.")
+        )
 
     revs.connect("row-selected", display)
-    for revision in store.history(state.key):
-        entry(revs, short(revision["created"]), revision["reason"], revision["id"])
-    if revs.get_children():
-        revs.select_row(revs.get_children()[0])
+    history = project_lists.Pages(
+        side, "revisions", lambda rows: project_lists.replace_rows(revs, rows, entry)
+    )
+
+    def collect_revisions(stop):
+        return [(short(r["created"]), r["reason"], r["id"]) for r in store.history(state.key)]
 
     if policy.allowed("project_backup") and policy.allowed("files"):
         backup_view.page(w, page("Backups"), accept)
 
+    visited = set()
+
     def change_page(_, widget, index):
         ok.set_label(("Open project", "Save notes", "Save categories", "Done", "Done", "Done")[index])
         ok.set_sensitive(bool(listing.get_selected_row()) if not index else True)
+        if index in visited:
+            return
+        if index == 2:
+            links = w.names.snapshot()
+            items.extend(evidence.passages(read(w.draft), links, state.evidence))
+            review_table(review_page, items, changes, links, w.options["output"])
+            review_page.show_all()
+        if index == 3:
+            audio_load.run(
+                collect_audio, show_clips, lambda: clips_status.set_text("Could not check audio.")
+            )
+        if index == 4:
+            revision_load.run(
+                collect_revisions,
+                history.reset,
+                lambda: message("Could not read meeting history. Reopen Projects to try again."),
+            )
+        visited.add(index)
 
     pages.connect("switch-page", change_page)
     dlg.show_all()
     if state.recovery:
         pages.set_current_page(4)
         message("Restoring creates a new revision. Earlier versions stay in History.")
-    try:
-        while dlg.run() == Gtk.ResponseType.OK:
+
+    def persist():
+        title_text = name.get_text().strip()
+        note_text = read(memo)
+        new_title = title_text if title_text and title_text != initial_title else None
+        if state.recovery or (note_text == state.memo and not new_title and changes == original):
+            return
+        updated = state.current()
+        updated["memo"] = note_text
+        if changes != original:
+            updated["notes"], updated["evidence"] = evidence.reviewed(items, changes)
+        if new_title:
+            store.clean_title(new_title)
+        store.save(state.ensure(), updated, "Edited notes", title=new_title)
+        state.memo = updated["memo"]
+        w.notes, state.evidence = updated["notes"], updated["evidence"]
+        state.review_source = updated if state.evidence else None
+        state.title()
+        w.refresh()
+
+    while dlg.run() == Gtk.ResponseType.OK:
+        if not action and pages.get_current_page() == 0:
+            selected = listing.get_selected_row()
+            if not selected:
+                continue
+            action[:] = ["open", selected.key]
+        try:
             if action and action[0] == "forget":
                 target = action[1]
                 if not confirm(
@@ -330,60 +599,35 @@ def library(w):
                 ):
                     action.clear()
                     continue
-                try:
-                    store.forget(target)
-                except (ValueError, OSError, sqlite3.Error) as exc:
-                    message(str(exc))
+                if target != state.key:
+                    persist()
+                store.forget(target)
+            else:
+                if (
+                    action
+                    and action[0] == "restore"
+                    and not confirm(
+                        dlg,
+                        "Restore this revision?",
+                        "The current version will remain in History. Recordings are unchanged.",
+                        "Restore",
+                    )
+                ):
                     action.clear()
                     continue
-                break
-            if not action and pages.get_current_page() == 0:
-                selected = listing.get_selected_row()
-                if selected:
-                    action[:] = ["open", selected.key]
-            title_text = name.get_text().strip()
-            note_text = read(memo)
-            if not state.recovery and (
-                note_text != state.memo
-                or title_text
-                and title_text != store.title(state.key)
-                or changes != original
-            ):
-                key = state.ensure()
-                if title_text:
-                    try:
-                        store.rename(key, title_text)
-                    except ValueError as e:
-                        message(str(e))
-                        action.clear()
-                        continue
-                state.memo = note_text
-                if changes != original:
-                    w.notes, state.evidence = evidence.reviewed(items, changes)
-                    w.refresh()
-                if not state.flush("Edited notes"):
-                    message("Could not save. Check storage.")
-                    action.clear()
-                    continue
-                state.title()
-            if (
-                action
-                and action[0] == "restore"
-                and not confirm(
-                    dlg,
-                    "Restore this revision?",
-                    "The current version will remain in History. Recordings are unchanged.",
-                    "Restore",
-                )
-            ):
-                action.clear()
-                continue
-            break
+                persist()
+        except ValueError as exc:
+            message(str(exc))
+        except sqlite3.Error, OSError:
+            message("Could not save. Check storage and try again. Your edits are still here.")
         else:
-            return
-    finally:
-        dlg.destroy()
-        state.open_dialog = False
+            return action
+        action.clear()
+    return None
+
+
+def finish_library(w, state, action):
+    store = state.store
     if not action:
         w.info("Meeting saved.")
     elif action[0] in ("backup", "verify_backup"):
@@ -407,5 +651,5 @@ def library(w):
             if state.load(state.key):
                 w.info("Restored the selected revision. All versions are in History.")
     elif action[0] == "play":
-        path, at = action[1:]
-        play(w, path, at, None if not at else 20, path.stem + " · " + audio.stamp(at))
+        source, at, length = action[1:]
+        play(w, source, at, length, source["source"] + " · " + audio.stamp(at))

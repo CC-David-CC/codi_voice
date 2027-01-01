@@ -73,6 +73,18 @@ class Storage(unittest.TestCase):
         with wave_io.decoded(recording) as pcm:
             self.assertEqual(pcm.getnframes(), 16000 * 7)
 
+    def test_valid_audio_replaced_before_playback(self):
+        self.file.write_bytes(sample())
+        expected = projects.fingerprint(self.file)
+        with wave_io.decoded(self.file, expected=expected) as pcm:
+            self.assertEqual(pcm.getnframes(), 16000 * 7)
+        other = self.root / "other.wav"
+        other.write_bytes(sample())
+        other.replace(self.file)
+        with patch.object(audio.sp, "Popen") as output, self.assertRaisesRegex(ValueError, "changed"):
+            audio.play(self.file, 0, self.stop, Mock(), expected=expected)
+        output.assert_not_called()
+
     def test_links_special_files_and_changes(self):
         os.mkfifo(self.file)
         with self.assertRaises(ValueError):

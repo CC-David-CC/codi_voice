@@ -141,8 +141,14 @@ def check_history(w, output, pump, save_window):
                     pane = pages.get_nth_page(4).get_children()[0].get_children()[0]
                     scroll, restore = pane.get_children()
                     listing = scroll.get_child().get_child()
+                    deadline = time.monotonic() + 3
+                    while not listing.get_children() and time.monotonic() < deadline:
+                        pump(0.05)
                     assert not restore.get_sensitive()
                     listing.select_row(listing.get_children()[1])
+                    assert not restore.get_sensitive()
+                    while not restore.get_sensitive() and time.monotonic() < deadline:
+                        pump(0.05)
                     assert restore.get_sensitive()
                     restore.clicked()
                 except Exception as exc:

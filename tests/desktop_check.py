@@ -153,6 +153,17 @@ def meeting_names(w, output):
     print("Meeting labels, tap to name, grouped edits and cancel passed")
 
 
+def long_example(w):
+    if not os.getenv("CODI_TEST_PROFILE"):
+        return recording_ui.long_transcript(w, pump)
+    import cProfile
+    import pstats
+
+    profile = cProfile.Profile()
+    profile.runcall(recording_ui.long_transcript, w, pump)
+    pstats.Stats(profile).strip_dirs().sort_stats("tottime").print_stats(18)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -173,6 +184,21 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_LENGTH"):
+        w = VoiceWindow(a)
+        activate(w)
+        w.choose("Meeting")
+        pump()
+        long_example(w)
+        w.close()
+        print("Desktop smoke passed for long transcripts")
+        return
+    if os.getenv("CODI_TEST_LIBRARY"):
+        from tests import library_ui
+
+        library_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for large meeting libraries")
+        return
     if os.getenv("CODI_TEST_SOUNDCHECK"):
         from tests import soundcheck_ui
 
@@ -371,7 +397,7 @@ def main():
     meeting_names(w, args.output)
     recording_ui.check(w, args.output, pump, save_window)
     if os.getenv("CODI_TEST_LONG"):
-        recording_ui.long_transcript(w, pump)
+        long_example(w)
     activate(w)
     assert w.is_active()
     w.choose("Talk")

@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -37,6 +38,26 @@ class Projects(unittest.TestCase):
             db.execute("UPDATE revisions SET data=? WHERE id=?", (projects.pack(legacy), revision["id"]))
         self.assertFalse(self.store.save(self.key, self.doc))
         self.assertEqual(self.store.history(self.key), [revision])
+
+    def test_failed_note_save_rolls_back_title_and_revision_together(self):
+        self.store.save(self.key, self.doc)
+        before = self.store.history(self.key)
+        with self.store.session() as db:
+            db.execute(
+                "CREATE TRIGGER save_error BEFORE INSERT ON revisions BEGIN SELECT RAISE(ABORT,'write failed'); END"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.save(self.key, dict(self.doc, memo="Another memo"), title="New title")
+        self.assertEqual(self.store.history(self.key), before)
+        self.assertEqual(self.store.title(self.key), "Class project")
+        self.assertEqual(self.store.read(self.key), self.doc)
+
+    def test_search_stops_before_decoding_a_later_meeting(self):
+        self.store.save(self.key, self.doc)
+        token = threading.Event()
+        token.set()
+        with patch.object(projects, "unpack", side_effect=AssertionError("cancelled")):
+            self.assertEqual(list(self.store.list("cameras", stop=token)), [])
 
     def test_history_and_search_survive_reopen(self):
         self.store.save(self.key, self.doc)

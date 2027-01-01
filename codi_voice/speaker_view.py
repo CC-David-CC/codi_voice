@@ -87,7 +87,13 @@ class SpeakerNames:
         self.owner.run_job(
             f"Playing eight seconds from {source} at {when}.",
             lambda stop, _: audio.play(
-                path, offset, stop, lambda _: None, seconds=8, device=self.owner.options["output"]
+                path,
+                offset,
+                stop,
+                lambda _: None,
+                seconds=8,
+                device=self.owner.options["output"],
+                expected=item.get("file"),
             ),
             lambda _: self.owner.info("Finished playing the recording excerpt."),
         )

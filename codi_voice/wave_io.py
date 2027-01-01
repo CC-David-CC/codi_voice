@@ -109,6 +109,11 @@ def checked(path):
 
 
 @contextmanager
-def decoded(path):
-    with checked(path) as (stream, _), wave.open(stream, "rb") as src:
-        yield src
+def decoded(path, *, expected=None):
+    with checked(path) as (stream, opened):
+        # Compare the descriptor we actually read. Resolving the path alone
+        # cannot catch a file replaced between a tap and the worker starting.
+        if expected is not None and list(opened[1:4]) != expected:
+            raise ValueError("The original recording changed. Reopen the project and check its audio.")
+        with wave.open(stream, "rb") as src:
+            yield src

@@ -85,6 +85,10 @@ def unpack(data):
 
 
 def document(data):
+    return validate_document(unpack(data))
+
+
+def validate_document(doc):
     """Check the fields used for GTK text offsets and evidence before presenting a revision."""
 
     def text(v):
@@ -96,7 +100,6 @@ def document(data):
     def offset(v, limit):
         return type(v) is int and 0 <= v <= limit
 
-    doc = unpack(data)
     try:
         if not isinstance(doc, dict) or not all(text(doc[k]) for k in ("text", "notes", "memo")):
             raise Unreadable()
@@ -304,10 +307,15 @@ class Store:
             ).fetchone()
             return row[0] if row else None
 
-    def rename(self, key, title):
+    @staticmethod
+    def clean_title(title):
         title = title.strip()
         if not title or len(title) > 125 or not title.isprintable():
             raise ValueError("Enter a project name up to 125 characters.")
+        return title
+
+    def rename(self, key, title):
+        title = self.clean_title(title)
         with self.session() as db:
             db.execute("UPDATE projects SET title=?,updated=? WHERE id=?", (title, time.time(), key))
 
@@ -316,13 +324,15 @@ class Store:
             row = db.execute("SELECT title FROM projects WHERE id=?", (key,)).fetchone()
             return row[0] if row else ""
 
-    def list(self, query=""):
+    def list(self, query="", *, stop=None):
         with self.session() as db:
             rows = db.execute(
-                "SELECT id,title,updated,latest FROM projects ORDER BY updated DESC"
+                "SELECT id,title,updated,latest FROM projects ORDER BY updated DESC,id"
             ).fetchall()
             needle = query.strip().casefold()
             for row in rows:
+                if stop is not None and stop.is_set():
+                    return
                 if needle and needle not in row["title"].casefold():
                     if not row["latest"]:
                         continue
@@ -333,18 +343,30 @@ class Store:
                         ).fetchone()
                         if not item:
                             continue
-                        data = document(item[0])
+                        # Check fields that can be searched first. Fully validate
+                        # every match before offering it to the reviewer.
+                        data = unpack(item[0])
+                        if not isinstance(data, dict) or not any(
+                            isinstance(data.get(k), str) and needle in data[k].casefold()
+                            for k in ("text", "memo", "notes")
+                        ):
+                            continue
+                        validate_document(data)
                     except Unreadable:
-                        continue
-                    if all(needle not in data[k].casefold() for k in ("text", "memo", "notes")):
                         continue
                 yield dict(row)
 
-    def save(self, key, doc, reason="Edited", job=None, summary=""):
+    def save(self, key, doc, reason="Edited", job=None, summary="", *, title=None):
         packed = pack(doc, canonical=True)
         now = time.time()
         with self.session() as db:
             db.execute("BEGIN IMMEDIATE")
+            if title is not None:
+                if job:
+                    raise ValueError("A transcription cannot rename the meeting.")
+                db.execute(
+                    "UPDATE projects SET title=?,updated=? WHERE id=?", (self.clean_title(title), now, key)
+                )
             if job:
                 # This transaction commits the transcript and completion together.
                 if not db.execute(

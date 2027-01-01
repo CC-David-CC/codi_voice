@@ -116,9 +116,9 @@ Use **Find → Unclear** to step through uncertain speaker labels and **Check au
 
 Codi reopens the last meeting when you return to **Meeting**. **New** starts a separate project. Recording again, opening a WAV or transcribing an earlier take adds it to the current project. Each timed line keeps a separate link to its original recording, even when timestamps repeat. Codi never enrolls a voice or learns names across meetings.
 
-- **Projects** searches titles, transcripts and notes. Choose a row and tap **Open project**. **Delete** removes that project's text, history and unfinished work after confirmation. Audio stays in **Recordings**.
-- **Notes** changes the project name and saves your own observations.
-- **Review** lets you categorize individual sentences, including several spoken at the same timestamp. Search for a phrase, choose a category, tap **Apply**, then **Save categories**. Use **Remove from notes** to drop a quotation. A previously reviewed whole turn stays together until you remove its category or make fresh notes.
+- **Projects** searches titles, transcripts and notes in the background. Use the arrows to page through long lists. Choose a row and tap **Open project**. **Delete** removes that project's text, history and unfinished work after confirmation. Audio stays in **Recordings**.
+- **Notes** changes the project name and saves your own observations. A save applies the title, notes and category edits together. If saving fails, keep the window open and retry.
+- **Review** lets you categorize individual sentences, including several spoken at the same timestamp. Search for a phrase and select a row. **View source** shows the full passage and its recording. Tap **Play excerpt** to hear nearby speech, then **Back to review** to return to the same row. Choose a category, tap **Apply**, then **Save categories**. Use **Remove from notes** to drop a quotation. A previously reviewed whole turn stays together until you remove its category or make fresh notes.
 - **Audio** replays tracks and bookmarks. **History** lets you preview and restore older versions. Restoring creates a new revision and leaves the audio alone. Changing a line's timestamp, deleting its original marker or replacing a WAV can disable its audio link.
 
 Codi suggests key points, decisions, action items and open questions using the local model and English phrases such as “I’ll bring” and “We agreed”. It can miss assignments or flag an answered question. It never assigns work to another app. Each item quotes the editable transcript. Several quotes may replay the same original passage. Codi has no separate audio timing for each sentence. Check wording and speaker names against the recording. A typed passage appears as **Text only**.
@@ -128,6 +128,8 @@ Small corrections to a single statement can update its quotation. After larger c
 A one-time assistant reply about a meeting opens separately. **Add to personal notes** saves it with the assistant’s name and an unverified label. It has no audio link.
 
 ![Review and correct a note category using the actual transcript](docs/review.png)
+
+![Read the quotation and check the original microphone track](docs/quotation.png)
 
 **Pause job** stops background transcription while keeping finished clips. **Resume meeting** continues it. You can work in other tabs during transcription. After a restart Codi picks up unfinished jobs, leaves manually paused ones paused and recovers interrupted recordings for review. Use **Recordings** to transcribe a recovered recording when ready. Recovery never starts a microphone.
 

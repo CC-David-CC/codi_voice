@@ -121,12 +121,12 @@ def recording_report(directory):
     return Recording(valid, lengths, size, " · ".join(warnings), state)
 
 
-def play(path, start, stop, progress, *, seconds=None, device=""):
+def play(path, start, stop, progress, *, seconds=None, device="", expected=None):
     """Seek in a WAV, streaming bounded PCM blocks to the selected local output."""
     stop = presence.Playback(stop)
     check(stop)
     try:
-        with wave_io.decoded(path) as src, selectors.DefaultSelector() as selector:
+        with wave_io.decoded(path, expected=expected) as src, selectors.DefaultSelector() as selector:
             rate, channels = src.getframerate(), src.getnchannels()
             if src.getsampwidth() != 2 or channels not in (1, 2) or not 8000 <= rate <= 192000:
                 raise ValueError("Unsupported recording format.")

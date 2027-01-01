@@ -175,7 +175,7 @@ def check(w, output, pump, save_window):
     played = []
     files = []
 
-    def listen(path, start, stop, progress, seconds=None, device=""):
+    def listen(path, start, stop, progress, seconds=None, device="", expected=None):
         files.append(path)
         played.append((path.name, start, seconds))
         if seconds is None:
@@ -281,7 +281,7 @@ def check(w, output, pump, save_window):
                 _, scroll, controls = page.get_children()
                 table = scroll.get_child()
                 table.get_selection().select_path(0)
-                select, apply = controls.get_children()
+                select, apply = controls.get_children()[:2]
                 select.set_active(0)
                 apply.clicked()
             finally:
@@ -325,7 +325,7 @@ def check(w, output, pump, save_window):
                 assert len(table.get_model()) == 1
                 assert "Who will sign" in table.get_model()[0][2]
                 table.get_selection().select_path(0)
-                select, apply = controls.get_children()
+                select, apply = controls.get_children()[:2]
                 select.set_active(3)
                 apply.clicked()
                 done.append(True)
@@ -408,6 +408,25 @@ def test_background(w, folder, pump, key):
         assert "Another correction." in read(w.draft)
         assert read(w.draft).count("Background phrase.") == 1
         assert "new cameras" in w.notes and projects.Store().active() == key
+        store = w.meetings.store
+        original_save = store.save
+
+        def too_large(*args, **kwargs):
+            if kwargs.get("job"):
+                raise ValueError("This meeting record is too large.")
+            return original_save(*args, **kwargs)
+
+        with patch.object(store, "save", side_effect=too_large):
+            failed = w.meetings.attach(folder)
+            pump()
+        assert w.meetings.job is None and not w.meetings.retry
+        assert any(j["id"] == failed and j["state"] == "failed" for j in store.jobs(key))
+        assert read(w.draft).count("Background phrase.") == 1
+        assert w.work_button.get_label() == "Resume meeting"
+        w.work_button.clicked()
+        pump()
+        assert read(w.draft).count("Background phrase.") == 2
+        assert w.meetings.job is None and all(j["state"] == "done" for j in store.jobs(key))
     print("Reviewed categories, concurrent edits and paused background transcription passed")
 
 
