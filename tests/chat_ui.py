@@ -104,6 +104,21 @@ def check(w, output, pump, save_window):
         wait()
         pane = w.chat
         assert pane.product == "QCodex" and len(pane.entries) == 6 and not pane.view
+        assert not pane.speak.get_has_tooltip()
+        assert "Speak selected text" in pane.speak.get_accessible().get_description()
+        # Simulate the pointer left behind after a touchscreen tap.
+        box = pane.speak.get_allocation()
+        x, y = pane.speak.translate_coordinates(w, box.width // 2, box.height // 2)
+        _, ox, oy = w.get_window().get_origin()
+        pointer = Gdk.Display.get_default().get_default_seat().get_pointer()
+        pointer.warp(Gdk.Screen.get_default(), ox + x, oy + y)
+        pump(0.95)
+        assert not any(
+            d.get_visible() and d.get_type_hint() == Gdk.WindowTypeHint.TOOLTIP
+            for d in Gtk.Window.list_toplevels()
+        )
+        pointer.warp(Gdk.Screen.get_default(), 4, 4)
+        print("Touch pointer parked over Read aloud without a tooltip")
         pane.select(pane.entries[0])
         wait()
         assert pane.view and not read(pane.draft)

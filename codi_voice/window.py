@@ -138,7 +138,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.library = add(
             head, button("Recordings", lambda: recordings(self), "folder-music-symbolic", "plain")
         )
-        self.library.set_tooltip_text(
+        self.library.get_accessible().set_description(
             "All microphone recordings are saved locally. Open or transcribe them here."
         )
         self.pref = add(head, button("Settings", self.preferences, "preferences-system-symbolic", "plain"))
@@ -170,7 +170,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.preview.set_size_request(180, 110)
         self.preview.on_pick = lambda x, y: self.review_point(bridge.Point("Selected point", x, y, "user"))
         self.stage.add_named(self.preview, "image")
-        self.preview.set_tooltip_text("Tap the preview to choose a point and review it.")
+        self.preview.get_accessible().set_description("Tap the preview to choose a point and review it.")
         self.timer = add(panel, label("", "time", align=0.5))
         self.levels = add(panel, Gtk.Grid(column_spacing=12, row_spacing=6))
         self.level, self.computer_level = Gtk.ProgressBar(), Gtk.ProgressBar()
@@ -196,16 +196,18 @@ class VoiceWindow(Gtk.ApplicationWindow):
             panel, button("Capture window", self.capture_window, "camera-photo-symbolic")
         )
         self.hands = add(panel, Gtk.CheckButton(label="Hands-free turns"))
-        self.hands.set_tooltip_text("Listen again after a local reply. Stop with Escape.")
+        self.hands.get_accessible().set_description("Listen again after a local reply. Stop with Escape.")
         self.system_audio = add(panel, Gtk.CheckButton(label="Include computer sound"))
-        self.system_audio.set_tooltip_text(
+        self.system_audio.get_accessible().set_description(
             "For Teams or hybrid meetings. This captures all computer sounds."
         )
         self.system_audio.connect("toggled", lambda *_: self.refresh() if self.mode == "Meeting" else None)
         self.labels = add(panel, row(5))
         self.label_speakers = add(self.labels, Gtk.CheckButton(label="Label speakers"), True)
         self.label_speakers.set_active(True)
-        self.label_speakers.set_tooltip_text("Separate voices locally after recording or opening a WAV.")
+        self.label_speakers.get_accessible().set_description(
+            "Separate voices locally after recording or opening a WAV."
+        )
         self.speaker_count = add(self.labels, Gtk.ComboBoxText())
         self.speaker_count.set_name("speaker-count")
         self.speaker_count.append_text("Auto")
@@ -213,7 +215,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.speaker_count.append_text(str(count))
         self.speaker_count.set_active(0)
         self.speaker_count.get_accessible().set_name("Number of speakers")
-        self.speaker_count.set_tooltip_text(
+        self.speaker_count.get_accessible().set_description(
             "Choose a count for the microphone or an imported WAV. For more than 8 voices, choose 9–20. Computer sound uses Auto."
         )
         self.label_speakers.connect(
@@ -238,7 +240,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.find_button = add(
             bar, button("Find", lambda: self.finder.open(), "edit-find-symbolic", "plain")
         )
-        self.find_button.set_tooltip_text("Find a word, name or timestamp in the transcript (Ctrl+F).")
+        self.find_button.get_accessible().set_description(
+            "Find a word, name or timestamp in the transcript (Ctrl+F)."
+        )
         self.replay = add(bar, button("Read aloud", self.read_aloud, "audio-volume-high-symbolic", "plain"))
         self.erase = add(bar, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
         self.result_box, self.result, self.result_hint = editor("", False, "response")
@@ -330,7 +334,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
     def info(self, text):
         self.status.set_text(text)
-        self.status.set_tooltip_text(text)
+        self.status.get_accessible().set_description(text)
 
     def editing(self, *_):
         if not hasattr(self, "primary") or self._choosing:
@@ -434,7 +438,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         in_chats = mode == "Chats"
         saving = mode == "Meeting" and self.recording
         self.cancel.set_label("Stop without transcribing" if saving else "Stop")
-        self.cancel.set_tooltip_text(
+        self.cancel.get_accessible().set_description(
             "The audio stays in Recordings. You can transcribe it later."
             if saving
             else "Stop this operation."
@@ -449,7 +453,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         _, title, hint, sub = MODES[mode]
         voice = mode in ("Screen", "Talk")
         self.heading.set_text(title)
-        self.heading.set_tooltip_text(None)
+        self.heading.get_accessible().set_description("")
         self.projects_button.set_visible(mode == "Meeting")
         if mode == "Meeting":
             self.meetings.title()
@@ -469,7 +473,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             )
         self.subtext.set_text(sub)
         self.prompt.set_text(hint)
-        self.draft.set_tooltip_text(hint)
+        self.draft.get_accessible().set_description(hint)
         self.kicker.set_text(
             {
                 "Talk": "LOCAL CONVERSATION",
@@ -509,7 +513,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 "Meeting": "Make notes",
             }[mode]
         )
-        self.primary.set_tooltip_text(
+        self.primary.get_accessible().set_description(
             f"Paste into {self.original.app}"
             if self.original and mode == "Dictate"
             else "Open Codi from an app to paste back into it."

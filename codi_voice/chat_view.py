@@ -19,7 +19,7 @@ def single(text="", style="meta", *, end=False):
 
 def icon_button(symbol, title, callback):
     control = button("", callback, symbol, "icon-only")
-    control.set_tooltip_text(title)
+    control.get_accessible().set_description(title)
     control.get_accessible().set_name(title)
     return control
 
@@ -96,7 +96,9 @@ class ChatView(Gtk.Box):
             bar, icon_button("view-refresh-symbolic", "Refresh this conversation", self.refresh)
         )
         self.speak = add(bar, button("Read aloud", self.read_aloud, "audio-volume-high-symbolic", "plain"))
-        self.speak.set_tooltip_text("Speak selected text or the latest reply on this device")
+        self.speak.get_accessible().set_description(
+            "Speak selected text or the latest reply on this device"
+        )
         add(sheet, Gtk.Separator())
         self.transcript_box, self.transcript, self.hint = editor("", False, "conversation")
         self.transcript.set_top_margin(4)
@@ -246,7 +248,7 @@ class ChatView(Gtk.Box):
             if message == "Stopped.":
                 message = "Stopped waiting. The server may still be working. Refresh before trying again."
             self.notice.set_text("Check this chat before retrying. Your draft is still here.")
-            self.notice.set_tooltip_text(self.notice.get_text())
+            self.notice.get_accessible().set_description(self.notice.get_text())
         self.sync()
         self.owner.info(message)
 
@@ -295,7 +297,7 @@ class ChatView(Gtk.Box):
             b = Gtk.Button()
             b.set_name("thread")
             b.set_focus_on_click(False)
-            b.set_tooltip_text(chat.title + "\n" + chats.short_path(chat.cwd))
+            b.get_accessible().set_description(chat.title + "\n" + chats.short_path(chat.cwd))
             b.get_accessible().set_name(chat.title)
             content = column(4)
             b.add(content)
@@ -351,7 +353,7 @@ class ChatView(Gtk.Box):
     def _render(self, *, end=True):
         chat = self.view.chat if self.view else None
         self.title.set_text(chat.title if chat else "Archived chats" if self.archived else "New chat")
-        self.title.set_tooltip_text(self.title.get_text())
+        self.title.get_accessible().set_description(self.title.get_text())
         details = [self.product]
         if chat and chat.model:
             details.append(chat.model)
@@ -360,7 +362,7 @@ class ChatView(Gtk.Box):
         elif not self.archived:
             details.append("Codi Voice workspace")
         self.context.set_text("  ·  ".join(details))
-        self.context.set_tooltip_text(self.context.get_text())
+        self.context.get_accessible().set_description(self.context.get_text())
         self.earlier.set_visible(bool(self.view and self.view.cursor))
         self.reload_chat.set_visible(bool(chat))
         self.hint.set_text(
@@ -400,7 +402,7 @@ class ChatView(Gtk.Box):
         else:
             status = "Audio is saved here. Only reviewed text is sent."
         self.notice.set_text(status)
-        self.notice.set_tooltip_text(status)
+        self.notice.get_accessible().set_description(status)
         self.sync()
 
     def sync(self):
@@ -495,9 +497,9 @@ class ChatView(Gtk.Box):
         )
         try:
             target = add(body, single(f"{product}   ·   {title}", "title", end=True))
-            target.set_tooltip_text(title)
+            target.get_accessible().set_description(title)
             path = add(body, single(chats.short_path(project)))
-            path.set_tooltip_text(project)
+            path.get_accessible().set_description(project)
             action = (
                 "This adds guidance to the running task. "
                 if running

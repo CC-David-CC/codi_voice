@@ -109,7 +109,7 @@ def editor(placeholder="", editable=True, style=""):
     overlay.add_overlay(note)
     overlay.set_overlay_pass_through(note, True)
     text.get_buffer().connect("changed", lambda buf: note.set_visible(buf.get_char_count() == 0))
-    text.set_tooltip_text(placeholder or "Text")
+    text.get_accessible().set_description(placeholder or "Text")
     return overlay, text, note
 
 

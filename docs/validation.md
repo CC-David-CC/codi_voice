@@ -31,6 +31,8 @@ The desktop fixture reopens a saved meeting and uses a real pointer event to sel
 
 Storage tests reopen the private database, replay a checkpoint after interruption, reject duplicate completion and refuse changed or missing audio. A restored revision keeps its original utterance IDs. Interrupted recording recovery never opens a new audio stream. The model's category choices need human review. It marked an already answered question as open in one synthetic conversation.
 
+The touchscreen check leaves the pointer over **Read aloud** for 950 ms. The description must be available to accessibility tools and no tooltip window may appear. Codi uses accessibility descriptions in place of hover popups throughout the app.
+
 ## Assistant bridge
 
 With bubblewrap and a compatible native app-server binary, run the loopback checks once per installed runtime.

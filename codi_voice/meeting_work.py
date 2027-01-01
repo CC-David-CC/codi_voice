@@ -41,7 +41,7 @@ class Meetings:
         if self.owner.mode == "Meeting":
             value = self.store.title(self.key) if self.key else ""
             self.owner.heading.set_text(value or "Meeting transcript")
-            self.owner.heading.set_tooltip_text(value or "New meeting")
+            self.owner.heading.get_accessible().set_description(value or "New meeting")
 
     def change(self):
         if self.loading or self.owner.mode != "Meeting":
@@ -150,7 +150,9 @@ class Meetings:
             w.work_button.set_visible(bool(self.pending))
             if self.pending:
                 w.work_button.set_label("Resume meeting")
-                w.work_button.set_tooltip_text(self.pending[0]["message"] or "Resume transcription")
+                w.work_button.get_accessible().set_description(
+                    self.pending[0]["message"] or "Resume transcription"
+                )
             return False
         item = self.job = next_one
         token = self.token = threading.Event()
@@ -187,7 +189,7 @@ class Meetings:
     def progress(self, message, item):
         if self.job is item and not self.owner.closing:
             self.owner.work_button.set_label("Pause job")
-            self.owner.work_button.set_tooltip_text(message)
+            self.owner.work_button.get_accessible().set_description(message)
             if not self.owner.busy and self.owner.mode == "Meeting" and self.key == item["project"]:
                 self.owner.info(message)
         return False

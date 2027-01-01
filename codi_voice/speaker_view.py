@@ -220,7 +220,7 @@ class SpeakerNames:
             caption = f"{person.time} · {person.source}    {person.example}"
             sample = add(section, label(caption, "meta"))
             sample.set_ellipsize(Pango.EllipsizeMode.END)
-            sample.set_tooltip_text(caption)
+            sample.get_accessible().set_description(caption)
         error = add(body, label("", "notice", wrap=True))
         error.set_no_show_all(True)
         dlg.show_all()
