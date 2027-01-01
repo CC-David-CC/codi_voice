@@ -17,6 +17,7 @@ from gi.repository import GdkPixbuf
 from codi_voice import paths
 from codi_voice.bridge import connect, socket_path
 from codi_voice.engine import terminate
+from tests import saved_loopback
 
 REQUESTS = []
 fixture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 128, 128)
@@ -28,7 +29,19 @@ class LocalReply(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        # This fixture only implements HTTP event streams. Some clients
+        # probe for WebSocket support first and retry before falling back.
+        self.send_error(426 if self.headers.get("Upgrade") else 404)
+
     def do_POST(self):
+        try:
+            self.answer()
+        except ConnectionResetError, BrokenPipeError:
+            # A steer can supersede the in-flight request.
+            pass
+
+    def answer(self):
         if self.path != "/v1/responses":
             self.send_error(404)
             return
@@ -45,13 +58,14 @@ class LocalReply(BaseHTTPRequestHandler):
 
         rid = "local-" + str(len(REQUESTS))
         send({"type": "response.created", "response": {"id": rid}})
+        saved_loopback.delay_one_turn(payload)
         item = {
             "type": "message",
-            "id": "msg-local",
+            "id": "msg-" + rid,
             "role": "assistant",
             "content": [{"type": "output_text", "text": "Test response from a local fixture."}],
         }
-        if len(REQUESTS) == 2:
+        if len(REQUESTS) == 2 and any(t.get("name") == "propose_control" for t in payload.get("tools", [])):
             item = {
                 "type": "function_call",
                 "call_id": "call-action-1",
@@ -78,7 +92,13 @@ def main():
     assert os.getenv("HOME") == "/home/tester" and os.environ.get("CODI_QA") == "1"
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Use an isolated network namespace"
     paths.prepare()
-    sock = socket_path("QCodex")
+    for product in ("QCodex", "Codex"):
+        exercise(product)
+
+
+def exercise(product):
+    REQUESTS.clear()
+    sock = socket_path(product)
     sock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     home = sock.parent.parent
     with ThreadingHTTPServer(("127.0.0.1", 0), LocalReply) as server:
@@ -96,6 +116,14 @@ wire_api = "responses"
 requires_openai_auth = false
 supports_websockets = false
 """)
+        if product == "Codex":
+            (home / "config.toml").write_text(f"""
+model = "gpt-5.4"
+openai_base_url = "http://127.0.0.1:{server.server_port}/v1"
+web_search = "disabled"
+check_for_update_on_startup = false
+""")
+            (home / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "local-test-only"}))
         runtime = sp.Popen(
             ["/opt/app-server-under-test", "app-server", "--listen", "unix://" + str(sock)],
             env=dict(os.environ, CODEX_HOME=str(home)),
@@ -110,7 +138,7 @@ supports_websockets = false
                 time.sleep(0.05)
             assert sock.is_socket()
             for n, image in enumerate((None, FIXTURE)):
-                with connect("QCodex", threading.Event()) as sess:
+                with connect(product, threading.Event()) as sess:
                     assert n == len(REQUESTS)
                     reply = sess.ask("What is the status of the local exercise?", image)
                     assert "Test response from a local fixture." in reply.text, reply.text
@@ -125,6 +153,7 @@ supports_websockets = false
                 assert "local exercise" in body
                 assert ("input_image" in body) == bool(image)
                 print("Verified temporary request, attached image", bool(image), "available tools", tools)
+            saved_loopback.saved(product, REQUESTS)
         finally:
             terminate(runtime)
             server.shutdown()

@@ -48,4 +48,9 @@ done
 if [[ ! -S "$tmp/native" ]]; then tail -10 "$tmp/server.log"; exit 1; fi
 test "$(pactl get-default-source)" = qa_input.monitor
 test "$(pactl get-default-sink)" = qa_output
-"$py" -um tests.offline_check
+if [[ ${1:-} == --capture ]]; then
+    shift
+    "$py" -um tests.capture_check "$@"
+else
+    "$py" -um tests.offline_check
+fi

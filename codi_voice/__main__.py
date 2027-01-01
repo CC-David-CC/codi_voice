@@ -21,6 +21,8 @@ def doctor(probe=False):
         paths.MODEL,
         paths.PROJECTOR,
         paths.VOICE,
+        paths.SEGMENTATION,
+        paths.EMBEDDING,
         paths.MODELS / "en_US-ljspeech-medium.onnx.json",
         paths.MODELS / "ggml-small.en-q5_1.bin",
         paths.MODELS / "ggml-base.en-q5_1.bin",
@@ -32,7 +34,7 @@ def doctor(probe=False):
         ok = bool(shutil.which(cmd))
         success &= ok
         print("Ready  " if ok else "Missing", cmd)
-    for module in ("piper_tts", "numpy", "websockets", "gi", "cairo"):
+    for module in ("piper_tts", "numpy", "sherpa_onnx", "websockets", "gi", "cairo"):
         ok = importlib.util.find_spec(module) is not None
         success &= ok
         print("Ready  " if ok else "Missing", module)
@@ -58,6 +60,7 @@ def gui():
     from gi.repository import Gdk, Gio, GLib, Gtk
 
     from . import desktop, ui_parts
+    from .recording_view import recordings
     from .window import VoiceWindow
 
     class Codi(Gtk.Application):
@@ -98,6 +101,7 @@ def gui():
                 ("--talk", "Talk"),
                 ("--dictate", "Dictate"),
                 ("--notes", "Meeting"),
+                ("--chats", "Chats"),
             ):
                 if option in args:
                     w.choose(mode)
@@ -106,6 +110,8 @@ def gui():
             w.present()
             if "--dictate" in args:
                 GLib.idle_add(w.toggle_mic)
+            elif "--recordings" in args:
+                GLib.idle_add(recordings, w)
             return 0
 
     GLib.set_application_name("Codi Voice")
@@ -122,6 +128,8 @@ def main():
     group.add_argument("--screen", action="store_true", help="open Screen without taking a picture")
     group.add_argument("--notes", action="store_true", help="open Meeting without recording")
     group.add_argument("--talk", action="store_true", help="open Talk")
+    group.add_argument("--chats", action="store_true", help="browse saved QCodex and Codex chats")
+    group.add_argument("--recordings", action="store_true", help="browse saved local audio")
     group.add_argument("--stop", action="store_true", help="cancel a running operation")
     group.add_argument(
         "--doctor", action="store_true", help="check local files without using the microphone"

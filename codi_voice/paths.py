@@ -12,12 +12,15 @@ DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / APP
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / APP
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", CACHE)) / APP
 WORK = DATA / "workspace"
+RECORDINGS = DATA / "recordings"
 MODELS = DATA / "models"
 TOOLS = DATA / "engines"
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / APP / "settings.json"
 MODEL = MODELS / "Qwen3.5-4B-Q4_K_M.gguf"
 PROJECTOR = MODELS / "mmproj-Qwen3.5-4B-Q8_0.gguf"
 VOICE = MODELS / "en_US-ljspeech-medium.onnx"
+SEGMENTATION = MODELS / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
+EMBEDDING = MODELS / "wespeaker_en_voxceleb_resnet34_LM.onnx"
 WHISPER = TOOLS / "whisper" / "whisper-cli"
 LLAMA = TOOLS / "llama" / "llama-server"
 OCR = TOOLS / "ocr/usr/bin/tesseract"
@@ -33,7 +36,7 @@ def private(path: Path) -> Path:
 
 
 def prepare() -> None:
-    for path in (DATA, CACHE, RUN, WORK, SETTINGS.parent):
+    for path in (DATA, CACHE, RUN, WORK, RECORDINGS, SETTINGS.parent):
         private(path)
 
 

@@ -64,3 +64,51 @@ progressbar progress {background:#bff59d;min-height:8px; border:none;border-radi
 .compact #privacy,.compact #meta,.compact #badge {font-size:15px;}
 textview#draft, textview#draft text {background-color:#f1f4ee; border-radius:16px;}
 button image {margin-right:7px;}
+
+/* Saved chats */
+#library {background-image:linear-gradient(155deg,#205b49,#103b34);border-radius:26px;}
+#library label, #library button image {color:#f2f7ee;}
+#library #list-hint {color:#d4eadb; font-size:20px;}
+#library button {background:#376657;padding:8px 12px;}
+#library button:hover {background:#437768;}
+#library button#icon-only, button#icon-only {padding:8px 12px; min-width:30px;}
+button#icon-only image {margin:0;}
+#library entry {background:#f6faf6;border:1px solid #92b2a4;box-shadow:none;border-radius:14px;min-height:44px;padding:3px 10px;caret-color:#154631;}
+#library entry image {color:#527168;}
+#library entry selection {color:#fff;background:#225a47;}
+#servers {background:#134535;border-radius:18px;padding:4px;}
+#library #servers button, #library button#filter {background:transparent;}
+#library #servers button:checked {background:#d5f6a5;}
+#library #servers button:checked label {color:#173c2e;font-weight:800;}
+#library button#filter label {font-size:19px;color:#c1d6cc;}
+#library button#filter:checked {background:#346a57;}
+#library button#filter:checked label {color:#f8ffef;}
+#library button#thread {padding:11px 14px; border-radius:15px; background:transparent; min-height:54px;}
+#library button#thread:hover {background:#306452;}
+#library button#thread.selected {background:#edf6df;}
+#library #thread #thread-title {font-size:21px; font-weight:700;}
+#library #thread #folder, #library #thread #activity {color:#c1d9cd;font-size:17px;font-weight:400;}
+#library #thread #activity {color:#dbf8a4; font-weight:700;}
+#library #thread.selected #thread-title {color:#173b32;}
+#library #thread.selected #folder, #library #thread.selected #activity {color:#3b6858;}
+#chat-status {color:#49695b; font-size:18px;}
+textview#conversation text {font-size:23px; color:#17362d;}
+button#dictate {background:#d5f6a5;}
+button#dictate:hover {background:#c5ea91;}
+button#listening {background:#ffd4be;}
+button#listening label {color:#7b281b;}
+.compact #library button {padding:5px 10px;}
+.compact #library button#thread {min-height:43px;padding:8px 10px;}
+.compact #library #thread #thread-title, .compact #library button#filter label, .compact #library #list-hint, .compact #chat-status {font-size:17px;}
+.compact #library #thread #folder, .compact #library #thread #activity {font-size:15px;}
+.compact textview#conversation text {font-size:20px;}
+entry#person {background:#fffefa; border:1px solid #b3c9bd; border-radius:14px; padding:7px 13px; min-height:38px; caret-color:#155343;}
+entry#person:focus {border-color:#286850; box-shadow:0 0 0 1px #286850 inset;}
+entry#person selection {background:#205b49; color:white;}
+#voice #speaker-count button {background:#f1f5ef; color:#163c32; padding:5px 12px; min-height:32px;}
+#voice #speaker-count cellview, #voice #speaker-count arrow {color:#163c32;}
+#recordings {background:#fffefa; border-radius:15px;}
+#recordings row {border-radius:14px; border-bottom:1px solid #e5eae2;}
+#recordings row:selected {background:#d8eadc;}
+#recordings row:selected label {color:#153f34;}
+#recordings #recorded {font-weight:700;}

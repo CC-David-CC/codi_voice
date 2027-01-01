@@ -23,6 +23,7 @@ from codi_voice.paths import (
     DATA,
     HOME,
     MODELS,
+    SEGMENTATION,
     TOOLS,
     prepare,
     private,
@@ -49,7 +50,7 @@ def valid(file, expected):
 
 def fetch(entry, offline_dir):
     name, digest, url = entry
-    dst = (CACHE_FILES if name.endswith(".tar.gz") else MODELS) / name
+    dst = (CACHE_FILES if name.endswith((".tar.gz", ".tar.bz2")) else MODELS) / name
     if valid(dst, digest):
         return dst
     part = dst.with_name(dst.name + ".partial")
@@ -94,6 +95,21 @@ def extract(src, dest):
     if len(children) != 1 or not children[0].is_dir():
         raise RuntimeError(f"Unexpected archive structure for {src.name}")
     return children[0]
+
+
+def prepare_speakers(archives):
+    dest = private(SEGMENTATION.parent)
+    source = archives[dest.name + ".tar.bz2"]
+    # Only materialize the model and its license from the verified upstream archive.
+    with tarfile.open(source, "r:bz2") as archive, tempfile.TemporaryDirectory(dir=dest) as tmp:
+        for name in ("LICENSE", SEGMENTATION.name):
+            member = archive.getmember(f"{dest.name}/{name}")
+            if not member.isfile():
+                raise RuntimeError(f"Invalid speaker model archive member {name}")
+            out = Path(tmp) / name
+            with archive.extractfile(member) as src, out.open("wb") as f:
+                shutil.copyfileobj(src, f)
+            out.replace(dest / name)
 
 
 def build_engines(archives):
@@ -208,7 +224,9 @@ def python_env():
         execute("uv", "venv", "--system-site-packages", "--python", "/usr/bin/python3", ENV)
     execute("uv", "pip", "install", "--python", ENV / "bin/python", "-r", ROOT / "requirements.txt")
     execute(
-        ENV / "bin/python", "-c", "import gi, cairo, websockets, piper_tts; gi.require_version('Gtk','3.0')"
+        ENV / "bin/python",
+        "-c",
+        "import gi, cairo, websockets, piper_tts, sherpa_onnx; gi.require_version('Gtk','3.0')",
     )
 
 
@@ -259,6 +277,7 @@ def main():
     if not args.app_only:
         python_env()
         archives = {e[0]: fetch(e, args.artifacts) for e in MANIFEST}
+        prepare_speakers(archives)
         build_engines(archives)
         prepare_ocr()
         print("Offline models and engines are ready.")

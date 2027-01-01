@@ -2,28 +2,123 @@
 
 from __future__ import annotations
 
+import heapq
 import os
 import selectors
+import shutil
 import subprocess as sp
 import tempfile
 import time
 import wave
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from . import paths
+from . import diarize, paths, speakers
 from .engine import check, terminate, transcribe
+from .speakers import stamp
 
 RATE = 16000
 WINDOW = 36
+MEETING_LIMIT = 4 * 3600
+MAX_DURATION = MEETING_LIMIT + 5
+MAX_SPEAKERS = 20
 MIC = "Microphone"
 PLAYBACK = "Computer"
 
 
-def stamp(seconds):
-    minutes, seconds = divmod(int(seconds), 60)
-    return f"{minutes:02}:{seconds:02}"
+def new_recording(mode):
+    """Reserve a private directory even for stopped, silent and unsent takes."""
+    if mode not in {"Meeting", "Talk", "Screen", "Dictate", "Chats"}:
+        raise ValueError("Unknown recording mode.")
+    root = paths.private(paths.RECORDINGS)
+    base = datetime.now().strftime("%Y-%m-%d %H.%M.%S") + " - " + mode
+    for n in range(1000):
+        path = root / (base if n == 0 else f"{base} ({n + 1})")
+        try:
+            path.mkdir(mode=0o700)
+            return path
+        except FileExistsError:
+            continue
+    raise RuntimeError("Could not reserve a new recording.")
+
+
+def recording_tracks(directory):
+    if directory.parent != paths.RECORDINGS or directory.is_symlink() or not directory.is_dir():
+        return {}
+    tracks = {}
+    for name in (MIC, PLAYBACK):
+        wav = directory / (name + ".wav")
+        if not wav.is_symlink() and wav.is_file() and wav.stat().st_size > 44:
+            tracks[name] = wav
+    return tracks
+
+
+def play(path, start, stop, progress, *, seconds=None):
+    """Seek in a WAV, streaming bounded PCM blocks to the selected local output."""
+    check(stop)
+    try:
+        with wave.open(str(path), "rb") as src, selectors.DefaultSelector() as selector:
+            rate, channels = src.getframerate(), src.getnchannels()
+            if src.getsampwidth() != 2 or channels not in (1, 2) or not 8000 <= rate <= 192000:
+                raise ValueError("Unsupported recording format.")
+            first = min(src.getnframes(), max(0, int(start * rate)))
+            left = src.getnframes() - first
+            if seconds is not None:
+                left = min(left, int(rate * seconds))
+            if left <= 0:
+                raise ValueError("Select a time before the end of the recording.")
+            src.setpos(first)
+            cmd = [
+                "paplay",
+                "--raw",
+                "--format=s16le",
+                f"--rate={rate}",
+                f"--channels={channels}",
+                "--latency-msec=90",
+                "--client-name=Codi Voice",
+                "--stream-name=Recording",
+            ]
+            out = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL, bufsize=0)
+            try:
+                fd = out.stdin.fileno()
+                os.set_blocking(fd, False)
+                selector.register(fd, selectors.EVENT_WRITE)
+                pending = b""
+                began = time.monotonic()
+                last = 0
+                while left > 0 or pending:
+                    check(stop)
+                    if out.poll() is not None:
+                        raise RuntimeError("The audio output stopped.")
+                    if not selector.select(0.08):
+                        continue
+                    if not pending:
+                        pending = src.readframes(min(left, 4096))
+                        if not pending:
+                            break
+                        left -= len(pending) // (channels * 2)
+                    try:
+                        pending = pending[os.write(fd, pending) :]
+                    except BlockingIOError:
+                        continue
+                    now = time.monotonic()
+                    if now - last >= 0.12:
+                        progress(min(src.tell() / rate, first / rate + now - began))
+                        last = now
+                out.stdin.close()
+                while out.poll() is None:
+                    check(stop)
+                    stop.wait(0.07)
+                if out.returncode:
+                    raise RuntimeError("Check the selected sound output.")
+                progress(src.tell() / rate)
+            finally:
+                out.stdin.close()
+                terminate(out)
+    except (OSError, EOFError, wave.Error) as exc:
+        raise RuntimeError("Could not play this recording. Check the file and audio output.") from exc
 
 
 def level(pcm):
@@ -59,20 +154,30 @@ def inputs(system_audio):
     return devices
 
 
-def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=False):
+def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=False, notify=None):
     """The UI explicitly arms each capture. Keep audio separate from speakers."""
     if hands_free and meeting:
         raise ValueError("Hands-free listening is only available in Talk.")
     streams = {}
     channels = {}
     gate = VoiceGate()
-    limit = 60 * 120 if meeting else 180
+    limit = MEETING_LIMIT if meeting else 180
+    flush_at = 2.0
+    if shutil.disk_usage(folder).free < 64 * 1024**2:
+        raise RuntimeError("Free some disk space before recording. Your older audio is in Recordings.")
     start = time.monotonic()
     with ExitStack() as stack:
         multiplexer = stack.enter_context(selectors.DefaultSelector())
-        for index, (label, device) in enumerate(devices.items()):
+        for label, device in devices.items():
             check(stop)
-            path = Path(folder) / f"channel-{index}.wav"
+            if label not in (MIC, PLAYBACK):
+                raise ValueError("Unknown audio track.")
+            path = Path(folder) / (label + ".wav")
+            raw = stack.enter_context(path.open("xb"))
+            os.fchmod(raw.fileno(), 0o600)
+            output = stack.enter_context(wave.open(raw, "wb"))
+            output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+            output.writeframes(b"")
             proc = sp.Popen(
                 [
                     "parec",
@@ -91,36 +196,68 @@ def capture(folder, devices, finish, stop, meter, *, hands_free=False, meeting=F
             )
             stack.callback(proc.stdout.close)
             stack.callback(terminate, proc)
-            output = stack.enter_context(wave.open(str(path), "wb"))
-            output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
             streams[label] = path
-            channels[label] = (proc, output)
+            channels[label] = (proc, output, raw)
             multiplexer.register(proc.stdout, selectors.EVENT_READ, label)
+
+        alive = set(channels)
+
+        def lost(label):
+            proc, writer, _ = channels[label]
+            multiplexer.unregister(proc.stdout)
+            alive.remove(label)
+            if not alive:
+                raise RuntimeError(f"{label} is unavailable. Check the selected audio devices.")
+            # A disconnected headset should not discard a working second track
+            # or silently switch recording to another device.
+            if not writer.getnframes():
+                streams.pop(label)
+            terminate(proc)
+            if notify:
+                notify(f"{label} stopped early. Check both tracks in Recordings.")
+
         last = 0.0
         peak = 0.0
         while not finish.is_set():
             check(stop)
             elapsed = time.monotonic() - start
             if elapsed >= limit:
+                if notify:
+                    notify("Recording reached the time limit. Audio saved.")
                 break
+            if elapsed >= flush_at:
+                # A header written only at close can leave a long recording
+                # unreadable after a crash. Checkpoint playable WAVs as we go.
+                for _, writer, stream in channels.values():
+                    writer.writeframes(b"")
+                    stream.flush()
+                    os.fdatasync(stream.fileno())
+                flush_at = elapsed + 2.0
+                if shutil.disk_usage(folder).free < 64 * 1024**2:
+                    if notify:
+                        notify("Low disk space. Recording ended early. Audio saved.")
+                    break
             for key, _ in multiplexer.select(0.08):
                 label = key.data
-                proc, output = channels[label]
+                proc, output, _ = channels[label]
                 block = os.read(key.fd, 8192)
                 if not block:
-                    raise RuntimeError(f"{label} is unavailable. Check the selected audio devices.")
+                    lost(label)
+                    continue
                 output.writeframesraw(block)
                 rms = level(block)
                 peak = max(peak, rms)
                 if hands_free and gate.done(elapsed, rms, len(block) / (2 * RATE)):
                     finish.set()
-            if elapsed - last > 0.12 and all(out.getnframes() for _, out in channels.values()):
+            if elapsed - last > 0.12 and all(channels[name][1].getnframes() for name in alive):
                 meter(stamp(elapsed), min(1.0, peak * 9))
                 last, peak = elapsed, 0.0
             if hands_free and gate.voiced < 0.18 and elapsed > 14:
                 raise ValueError("No voice detected. Listening stopped.")
-            if elapsed > 5 and any(out.getnframes() == 0 for _, out in channels.values()):
-                raise RuntimeError("No audio from a selected source. Check the input device.")
+            if elapsed > 5:
+                for name in tuple(alive):
+                    if channels[name][1].getnframes() == 0:
+                        lost(name)
         check(stop)
     return streams
 
@@ -147,8 +284,75 @@ def read_pcm(f, seconds):
     return samples.astype("<i2").tobytes()
 
 
-def recognize(tracks, stop, progress, *, meeting=False, cpu=False, quick=False):
+def _boundary(raw, offset, spans):
+    """Prefer a pause near the end of a Whisper context, away from a speaker's words."""
+    import numpy as np
+
+    # Leave enough context for the next phrase, even near the end of a file.
+    limit = min(30, len(raw) / (RATE * 2) - 3)
+    start = offset + limit - 7
+    end = offset + limit
+    gaps = []
+    prior = start
+    for a, b, _ in spans:
+        if b <= prior:
+            continue
+        if min(a, end) - prior >= 0.10:
+            gaps.append((prior, min(a, end)))
+        prior = max(prior, b)
+        if prior >= end:
+            break
+    if end - prior >= 0.10:
+        gaps.append((prior, end))
+    if gaps:
+        left, right = gaps[-1]
+        when = right - min((right - left) / 2, 0.4)
+        return round((when - offset) * RATE) * 2
+    # For uninterrupted speech, pick the quietest 100 ms in the last few
+    # seconds. Blocks are contiguous, with no repeated or skipped samples.
+    end_sample = int(limit * RATE) // 320 * 320
+    pcm = np.frombuffer(raw, dtype="<i2")[end_sample - 4 * RATE : end_sample].astype("float32")
+    power = (pcm * pcm).reshape(-1, 320).mean(axis=1)
+    quiet = int(np.argmin(np.convolve(power[::-1], np.ones(5), mode="valid")))
+    return (end_sample - quiet * 320 - 800) * 2
+
+
+def _clips(label, file, turns, stop):
+    pending = b""
+    frames = 0
+    maximum = (30 if turns else WINDOW) * RATE * 2
+    while True:
+        check(stop)
+        if len(pending) <= maximum:
+            pending += read_pcm(file, WINDOW)
+        if not pending:
+            return
+        offset = frames / RATE
+        until = maximum
+        if turns and len(pending) > maximum:
+            until = _boundary(pending, offset, turns)
+        raw, pending = pending[:until], pending[until:]
+        frames += len(raw) // 2
+        yield offset, label, raw
+
+
+def recognize(
+    tracks,
+    stop,
+    progress,
+    *,
+    meeting=False,
+    cpu=False,
+    quick=False,
+    label_speakers=False,
+    first_speaker=1,
+    speaker_count=0,
+):
     lines = []
+    labeled = meeting and label_speakers
+    if labeled and (not isinstance(speaker_count, int) or not 0 <= speaker_count <= MAX_SPEAKERS):
+        raise ValueError("Select Auto or the number of speakers.")
+    turns = {}
     with ExitStack() as stack:
         folder = stack.enter_context(tempfile.TemporaryDirectory(dir=paths.CACHE))
         clip = Path(folder) / "clip.wav"
@@ -157,22 +361,42 @@ def recognize(tracks, stop, progress, *, meeting=False, cpu=False, quick=False):
         except (EOFError, wave.Error) as e:
             raise ValueError("Choose a 16-bit PCM WAV recording.") from e
         duration = max(f.getnframes() / f.getframerate() for f in files.values())
-        if duration > 2 * 3600 + 5:
-            raise ValueError("Choose a recording up to two hours long.")
-        for at in range(0, int(duration) + 1, WINDOW):
-            for label, f in files.items():
-                check(stop)
-                raw = read_pcm(f, WINDOW)
-                if not raw or len(raw) < RATE * 0.3 or level(raw) < 0.001:
+        if duration > MAX_DURATION:
+            raise ValueError("Choose a recording up to four hours long.")
+        if labeled:
+            for label, source in tracks.items():
+                count = 0 if label == PLAYBACK and MIC in tracks else speaker_count
+                if count == 1:
+                    # An explicit single source needs no inference. This also
+                    # prevents a short phrase after a pause acquiring a new ID.
+                    turns[label] = [(0, duration, 0)]
                     continue
-                if meeting:
-                    progress(f"Transcribing {stamp(at)} of {stamp(duration)}")
-                with wave.open(str(clip), "wb") as out:
-                    out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-                    out.writeframes(raw)
-                text = transcribe(clip, stop, cpu=cpu, quick=quick)
-                if text:
-                    lines.append(f"[{stamp(at)} · {label}] {text}" if meeting else text)
+                progress(f"Finding speakers · {label}")
+                turns[label] = diarize.detect(
+                    source,
+                    stop,
+                    lambda pct, src=label: progress(f"Finding speakers · {src} · {pct}%"),
+                    count=count,
+                )
+        streams = [_clips(label, f, turns.get(label), stop) for label, f in files.items()]
+        for at, label, raw in heapq.merge(*streams, key=lambda item: item[0]):
+            check(stop)
+            if len(raw) < RATE * 0.3 or level(raw) < 0.001:
+                continue
+            if meeting:
+                progress(f"Transcribing {stamp(at)} of {stamp(duration)} · {label}")
+            with wave.open(str(clip), "wb") as out:
+                out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+                out.writeframes(raw)
+            if labeled:
+                segments = transcribe(clip, stop, cpu=cpu, quick=quick, timed=True)
+                end = at + len(raw) / (2 * RATE)
+                nearby = [span for span in turns[label] if span[1] > at and span[0] < end]
+                lines.extend(speakers.align(segments, nearby, at, label))
+                continue
+            text = transcribe(clip, stop, cpu=cpu, quick=quick)
+            if text:
+                lines.append(speakers.Line(at, label, None, text) if meeting else text)
     if not lines:
         raise ValueError("No speech recognized. Try speaking a little closer to the microphone.")
-    return ("\n\n" if meeting else " ").join(lines)
+    return speakers.render(lines, first_speaker) if meeting else " ".join(lines)

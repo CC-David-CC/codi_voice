@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from codi_voice import audio, bridge, engine, markers, paths
+from codi_voice import audio, bridge, engine, markers, paths, speakers
 
 
 def main():
@@ -28,12 +28,14 @@ def main():
             speaker.synthesize("The project is called Aurora. Morgan will review the design on Friday.", f)
             speaker.synthesize("The team agreed to use blue for the new logo. The meeting is over.", g)
             for meeting in (False, True):
+                folder = Path(tmp) / ("Meeting" if meeting else "Talk")
+                folder.mkdir(mode=0o700)
                 finish = threading.Event()
                 levels = []
                 with ThreadPoolExecutor(1) as pool:
                     future = pool.submit(
                         audio.capture,
-                        tmp,
+                        folder,
                         audio.inputs(meeting),
                         finish,
                         stop,
@@ -57,11 +59,33 @@ def main():
                         engine.terminate(one)
                         engine.terminate(two)
                 assert max(levels) > 0.05
-                text = audio.recognize(tracks, stop, print, meeting=meeting)
+                text = audio.recognize(tracks, stop, print, meeting=meeting, label_speakers=meeting)
                 print("Meeting" if meeting else "Speech", text, flush=True)
                 assert "friday" in text.lower()
                 if meeting:
                     assert "blue" in text.lower()
+                    group = speakers.people(text)
+                    assert len(group) == 2 and {p.source for p in group.values()} == {
+                        audio.MIC,
+                        audio.PLAYBACK,
+                    }
+                    names = {k: "Alex" if p.source == audio.MIC else "Robin" for k, p in group.items()}
+                    text = speakers.rename(text, names)
+                    assert "Alex (Speaker" in text and "Robin (Speaker" in text
+                    print("Labels verified on separate microphone and playback tracks.")
+                    positions = []
+                    audio.play(tracks[audio.MIC], 2.0, stop, positions.append, seconds=1.25)
+                    assert abs(positions[-1] - 3.25) < 0.01
+                    cancel = threading.Event()
+                    try:
+                        audio.play(
+                            tracks[audio.PLAYBACK], 1.0, cancel, lambda _t, event=cancel: event.set()
+                        )
+                    except engine.Cancelled:
+                        pass
+                    else:
+                        raise AssertionError("playback ignored cancellation")
+                    print("Playback seek, duration and cancellation passed on virtual audio.")
                     notes = model.minutes(text, stop)
                     print("Notes", notes[:360], flush=True)
                     assert "friday" in notes.lower() and "blue" in notes.lower()

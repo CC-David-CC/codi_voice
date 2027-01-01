@@ -19,7 +19,12 @@ xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run
     xfwm4 --compositor=off >"$GUI_TEST/wm.log" 2>&1 &
     wm=$!
     trap "kill $wm 2>/dev/null || true" EXIT
-    sleep 0.7
+    for attempt in {1..60}; do
+        if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id # 0x"; then
+            break
+        fi
+        sleep 0.08
+    done
     kill -0 "$wm"
     "$CODI_PYTHON" -um tests.desktop_check --output "$GUI_TEST"
 '

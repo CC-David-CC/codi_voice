@@ -1,0 +1,278 @@
+"""Browse saved WAVs by date, mode and source without indexing any speech."""
+
+from __future__ import annotations
+
+import shutil
+import threading
+import wave
+
+from gi.repository import Gio, GLib, Gtk, Pango
+
+from . import audio, engine, paths
+from .ui_parts import add, button, column, dialog, label, pad, row, style_button
+
+
+def _description(tracks):
+    size = 0
+    lengths = {}
+    for name, path in tracks.items():
+        with wave.open(str(path), "rb") as src:
+            lengths[name] = src.getnframes() / src.getframerate()
+        size += path.stat().st_size
+    return lengths, f"{' + '.join(tracks)}   ·   {size / 1e6:.1f} MB"
+
+
+class Player(Gtk.Box):
+    """One local track at a time. Closing the dialog always stops playback."""
+
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.set_no_show_all(True)
+        self.token = None
+        self.pending = None
+        self.path = None
+        self.session = None
+        self.updating = False
+        self.source = add(self, Gtk.ComboBoxText())
+        self.source.get_accessible().set_name("Audio track")
+        self.source.connect("changed", self.track)
+        self.play = add(self, button("Play", self.toggle, "media-playback-start-symbolic", "primary"))
+        self.back = add(self, button("−10", lambda: self.skip(-10)))
+        self.back.set_tooltip_text("Back ten seconds")
+        self.slider = add(self, Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 0.1), True)
+        self.slider.set_draw_value(False)
+        self.slider.set_size_request(100, -1)
+        self.slider.get_accessible().set_name("Recording position")
+        self.slider.connect("value-changed", self.seek)
+        self.position = add(self, label("00:00", "meta"))
+        self.forward = add(self, button("+10", lambda: self.skip(10)))
+        self.forward.set_tooltip_text("Forward ten seconds")
+        for widget in self.get_children():
+            widget.show_all()
+
+    def select(self, item):
+        if self.session is item:
+            return
+        self.stop()
+        self.session = item
+        self.source.remove_all()
+        self.set_visible(item is not None)
+        if item:
+            for name in item.lengths:
+                self.source.append_text(name)
+            self.source.set_sensitive(len(item.lengths) > 1)
+            self.source.set_active(0)
+
+    def track(self, *_):
+        self.stop()
+        name = self.source.get_active_text()
+        self.path = None
+        if name and self.session:
+            self.path = self.session.directory / (name + ".wav")
+            self.duration = self.session.lengths[name]
+            self.slider.set_range(0, max(0.1, self.duration))
+            self.display(0)
+
+    def display(self, seconds):
+        self.updating = True
+        self.slider.set_value(seconds)
+        self.position.set_text(audio.stamp(seconds))
+        self.updating = False
+
+    def skip(self, seconds):
+        self.slider.set_value(self.slider.get_value() + seconds)
+
+    def seek(self, *_):
+        if self.updating:
+            return
+        self.position.set_text(audio.stamp(self.slider.get_value()))
+        if self.token or self.pending:
+            self.stop()
+            self.pending = GLib.timeout_add(175, self.start)
+
+    def stop(self):
+        if self.pending:
+            GLib.source_remove(self.pending)
+            self.pending = None
+        if self.token:
+            self.token.set()
+            self.token = None
+        style_button(self.play, "Play", "media-playback-start-symbolic")
+
+    def toggle(self):
+        if self.token or self.pending:
+            self.stop()
+        else:
+            self.start()
+
+    def start(self):
+        self.pending = None
+        if not self.path:
+            return False
+        self.problem.hide()
+        if self.slider.get_value() >= self.duration - 0.05:
+            self.display(0)
+        path = self.path
+        offset = self.slider.get_value()
+        token = self.token = threading.Event()
+        style_button(self.play, "Pause", "media-playback-pause-symbolic")
+
+        def event(at=None, error=""):
+            if self.token is token:
+                if at is None:
+                    self.stop()
+                    if error:
+                        self.problem.set_text(error)
+                        self.problem.show()
+                else:
+                    self.display(at)
+            return False
+
+        def run():
+            try:
+                audio.play(path, offset, token, lambda t: GLib.idle_add(event, t))
+            except engine.Cancelled:
+                return
+            except (RuntimeError, ValueError, OSError) as exc:
+                GLib.idle_add(event, None, str(exc))
+            else:
+                GLib.idle_add(event)
+
+        threading.Thread(target=run, name="saved-audio").start()
+        return False
+
+
+def recordings(owner):
+    if owner.busy:
+        return False
+    try:
+        root = paths.private(paths.RECORDINGS)
+        dates = sorted(root.iterdir(), reverse=True)
+        free = shutil.disk_usage(root).free / 1e9
+    except OSError, RuntimeError:
+        owner.info("Could not open the recordings folder.")
+        return False
+    dlg, body, transcribe = dialog(
+        owner, "Recordings", "Transcribe in Meeting", width=880, height=540 if owner.compact else 690
+    )
+    if owner.compact:
+        dlg.get_style_context().add_class("compact")
+    header = add(body, row())
+    add(header, label("Recordings", "title"), True)
+    add(header, label(f"{free:.1f} GB free", "badge"))
+    help_text = add(
+        body,
+        label(
+            "All five modes save audio here, even if you stop or never send a message. "
+            "Listen here or open a folder to delete files. Transcription appends text to Meeting.",
+            "meta",
+            wrap=True,
+        ),
+    )
+    help_text.set_max_width_chars(74)
+    scroller = add(body, Gtk.ScrolledWindow(), True)
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroller.set_min_content_height(140)
+    listing = Gtk.ListBox()
+    listing.set_name("recordings")
+    listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
+    scroller.add(listing)
+    player = add(body, Player())
+    foot = add(body, row(8))
+    shown = add(foot, label("", "meta"), True)
+    shown.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+    shown.set_tooltip_text(str(root))
+    problem = add(body, label("", "notice"))
+    problem.set_no_show_all(True)
+    player.problem = problem
+
+    def open_location(directory):
+        try:
+            if directory.is_symlink() or not directory.is_dir():
+                raise ValueError()
+            Gio.AppInfo.launch_default_for_uri(directory.as_uri(), None)
+            dlg.response(Gtk.ResponseType.CANCEL)
+        except GLib.Error, OSError, ValueError:
+            problem.set_text("Could not open that folder. Check the local file manager.")
+            problem.show()
+
+    def selected():
+        item = listing.get_selected_row()
+        return item.directory if item else None
+
+    def show_folder():
+        directory = selected()
+        if directory:
+            open_location(directory)
+
+    def changed(*_):
+        active = selected() is not None
+        transcribe.set_sensitive(active)
+        folder.set_sensitive(active)
+        player.select(listing.get_selected_row())
+
+    position = 0
+
+    def load_more():
+        nonlocal position
+        found = 0
+        while position < len(dates) and found < 40:
+            directory = dates[position]
+            position += 1
+            try:
+                tracks = audio.recording_tracks(directory)
+                if not tracks:
+                    continue
+                lengths, info = _description(tracks)
+                duration = audio.stamp(max(lengths.values()))
+            except OSError, EOFError, wave.Error, ValueError, ZeroDivisionError:
+                continue
+            item = Gtk.ListBoxRow()
+            item.directory = directory
+            item.lengths = lengths
+            box = pad(row(), 13)
+            item.add(box)
+            meta = add(box, column(5), True)
+            when, _, mode = directory.name.partition(" - ")
+            stamp = when[:10] + "   " + when[11:].replace(".", ":")
+            title = add(meta, label(f"{mode}    {stamp}", "recorded"))
+            title.set_ellipsize(Pango.EllipsizeMode.END)
+            add(meta, label(info, "meta"))
+            add(box, label(duration, "badge"))
+            listing.add(item)
+            found += 1
+        listing.show_all()
+        more.set_visible(position < len(dates))
+        rows = listing.get_children()
+        if not rows:
+            shown.set_text("No recordings yet.")
+        else:
+            shown.set_text(f"{len(rows)} recordings shown" if len(rows) > 1 else "1 recording shown")
+            if not selected():
+                listing.select_row(rows[0])
+        changed()
+
+    more = add(foot, button("More", load_more, "go-down-symbolic"))
+    more.set_no_show_all(True)
+    folder = add(foot, button("Open folder", show_folder, "folder-open-symbolic"))
+    add(foot, button("All files", lambda: open_location(root)))
+    listing.connect("row-selected", changed)
+    dlg.show_all()
+    load_more()
+    try:
+        if dlg.run() != Gtk.ResponseType.OK:
+            return False
+        directory = selected()
+    finally:
+        player.stop()
+        dlg.destroy()
+    try:
+        tracks = audio.recording_tracks(directory) if directory else {}
+    except OSError:
+        tracks = {}
+    if not tracks:
+        owner.info("The recording moved or was removed. Open Recordings again.")
+        return False
+    owner.choose("Meeting")
+    owner.transcribe_tracks(tracks)
+    return False

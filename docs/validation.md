@@ -8,7 +8,7 @@ app="${XDG_DATA_HOME:-$HOME/.local/share}/codi-voice"
 ~/.local/bin/codi-voice --doctor
 ```
 
-The unit tests exercise microphone gating, resampling, transcription segmentation, GPU fallback, prompt assembly, private file writes, assistant isolation, cancellation and marker validation. The three PCM checks need NumPy. The remaining tests also run with plain system Python.
+The unit suite covers microphone gating, resampling, WAV recovery, speaker assignment and corrections, GPU fallback, prompt assembly, private file writes, account separation, pagination, stale messages, cancellation and marker validation. PCM tests use NumPy. No microphone or logged-in assistant is needed.
 
 ## Isolated desktop and audio
 
@@ -16,12 +16,12 @@ The desktop fixture needs Xvfb, xauth, xfwm4 and dbus-run-session. The audio fix
 
 ```bash
 out=$(mktemp -d)
-bash tests/check-gui.sh "$out"
+CODI_TEST_LONG=1 bash tests/check-gui.sh "$out"
 CODI_SAMPLE_SCREEN="$out/test-window.png" CODI_TEST_CPU=1 \
   dbus-run-session -- bash tests/check-audio.sh
 ```
 
-The desktop check starts a disposable X11 display, tests paste and focus changes, clicks a scratch button once, and checks that a stale screenshot blocks a second click. It also checks mode changes, draft handling, hands-free focus loss and assistant cancellation. Keep the generated PNG and JSON together for the audio and vision check.
+The desktop check starts a disposable X11 display, tests paste and focus changes, clicks a scratch button once, and checks that a stale screenshot blocks a second click. It also checks mode changes, tap-to-name, correction of one turn, archive playback controls, hands-free focus loss and assistant cancellation. Its chat fixture uses synthetic messages and mocked speech output. It tests switching accounts, preserving unsent drafts, read-only archives and send review. The optional long test renders a three-hour timeline with 3,600 active timestamps. Keep the generated PNG and JSON together for the audio and vision check.
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
@@ -35,11 +35,11 @@ for home in "$HOME/.local/share/qcodex/codex-home" "$HOME/.codex"; do
 done
 ```
 
-These exercises use an isolated network namespace, a new home and a local synthetic provider. They verify the text request, image input, tool list, marker proposal and result. They do not exercise hosted inference. To check two existing signed-in servers without submitting a turn, use `~/.local/bin/codi-voice --probe-assistants`.
+These exercises use an isolated network namespace, a new home and a local synthetic provider. The native app server runs in each provider configuration. The tests verify isolated text and image requests, marker proposals, saving and reopening, pagination, title search, conversation context, stale-turn rejection, updates to a running turn and read-only archives. The synthetic provider serves HTTP event streams. Some clients log WebSocket connection attempts before falling back to HTTP. No hosted inference is involved. To check two existing signed-in servers without submitting a turn, use `~/.local/bin/codi-voice --probe-assistants`.
 
 ## Reference run on an ROG Ally
 
-The test device used a Ryzen Z1 Extreme, AMD RADV Phoenix, Xfce on X11 at 1920 × 1080 and 192 DPI. All four tabs fit in a 1520 × 854 window. The unit suite, desktop and audio fixtures, both loopback runtimes and the two live protocol probes passed. A real Teams call and hosted image understanding were outside this test.
+The test device used a Ryzen Z1 Extreme, AMD RADV Phoenix, Xfce on X11 at 1920 × 1080 and 192 DPI. All five tabs fit in a 1520 × 854 window. The smaller desktop fixture also passed at 1280 × 720 and 144 DPI. The unit suite, desktop and audio fixtures, both loopback runtimes and the two live protocol probes passed. A physical classroom, a real Teams call and hosted inference were outside these tests.
 
 Whisper timings include CLI startup. Each value is the median wall time of three transcriptions of the same 11-second English sample using six CPU threads, beam size one and quantized English models.
 
@@ -51,3 +51,55 @@ Whisper timings include CLI startup. Each value is the median wall time of three
 In a separate Qwen3.5 4B test, reading a 930 × 520 example window took 8.27 seconds in the first trial and 3.06 seconds on a repeat. A small CPU-only screen question took 12.65 seconds including startup. The prompts and model state differed across runs. Power limits, model caching and image contents affect latency.
 
 One uncorrected model guess placed a marker four pixels outside the example button. The OCR check centered that same guess inside the button. A distant guess remained unconfirmed. Manual review is still required.
+
+## Long meetings
+
+The two duration tests cover different parts of the application. A long WAV exercises inference, attribution and memory use. The real-time test exercises the live recording path and file checkpoints with two private virtual devices. Neither uses a physical microphone.
+
+### Repeatable speech fixture
+
+For an optional benchmark, use a separate copy of the [Piper LibriTTS test voice](https://huggingface.co/rhasspy/piper-voices/tree/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/libritts/high) and a temporary package directory. The app installer does not include these QA dependencies.
+
+```bash
+qa=$(mktemp -d)
+base=https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/libritts/high
+for name in en_US-libritts-high.onnx en_US-libritts-high.onnx.json; do
+  curl --proto '=https' --proto-redir '=https' -fL "$base/$name" -o "$qa/$name"
+done
+(
+  cd "$qa" || exit 1
+  sha256sum -c <<'CHECK'
+9127a559e11603f10b366d1a20ac7426826081dbc521de4c2420c57728d73f0f  en_US-libritts-high.onnx
+2efdc6d7f954588b8180132cbd9b8001933fdd00932c92bc92fd0d2028a9eb3d  en_US-libritts-high.onnx.json
+CHECK
+) || exit 1
+uv pip install --target "$qa/packages" rapidfuzz==4.0.1
+check_meeting() {
+  PYTHONPATH="$qa/packages" "$app/venv/bin/python" -um tests.long_meeting \
+    "$qa/en_US-libritts-high.onnx" "$@"
+}
+check_meeting --speakers 7 --room
+check_meeting --speakers 7 --seconds 5400
+check_meeting --speakers 4 --seconds 10800
+```
+
+Each scenario uses three rounds of different sentences and speaking order. Long files repeat the script with varied levels and pauses. The app receives one mixed WAV and the true number of speakers. Pass `--auto` to withhold the count. The short room simulation adds unequal volume, delayed reflections, random noise and some simultaneous speech. The fixture never plays through the desktop.
+
+The scoring script matches anonymous labels to synthetic voices once per recording. It counts the dominant speaker by the duration of overlap with each complete reference utterance. A second check aligns case-normalized words to the script and counts exact matches assigned to the right voice. Missing words lose credit. Extra words appear in the transcript count. This measure differs from both word error rate and diarization error rate.
+
+| Input | Correct main speaker | Aligned words with correct speaker | Processing time | Peak worker memory |
+| --- | ---: | ---: | ---: | ---: |
+| 74 s with simulated noise and overlap, seven voices | 19 / 21 | 219 / 253 | 9 s | 358 MiB |
+| 90 min with seven voices | 1,415 / 1,417 | 16,589 / 17,072 | 7 min 55 s | 1,624 MiB |
+| 3 h with four voices | 2,765 / 2,789 | 31,049 / 33,234 | 16 min 32 s | 3,156 MiB |
+
+Processing time covers speaker labeling and English transcription, excluding note generation. Each run used one track. The synthetic speech, repeated words and known count make the clean fixtures much easier than an actual meeting. Synthesis timing, room acoustics, voice similarity, device load and power limits change the results. Check important statements against the original audio.
+
+### Real-time file capture
+
+```bash
+dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10
+dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10820
+```
+
+This exercise uses the same recording loop as the app. It checks the WAV headers while the files are still open, then verifies the final sizes, permissions and signal at the beginning, middle and end. It uses a short synthetic phrase by default. The long run used `--fixture` with a separate synthetic four-voice WAV. Allow about 700 MB of temporary space for the long run. The fixture removes its own files at exit. Normal in-app recordings remain in the Recordings folder.

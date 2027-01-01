@@ -1,8 +1,10 @@
 # Codi Voice
 
-A touch-friendly voice and screen assistant for Ubuntu. Codi runs English dictation, spoken questions, window analysis and meeting notes on your own computer. It works independently of Codex. You can also send a reviewed request to QCodex or OpenAI Codex.
+Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on the same computer.
 
-![Codi Voice on a handheld desktop, showing Dictate, Talk, Screen and Meeting](docs/codi-voice.png)
+**Every microphone take is saved on this device until you delete it.** This includes hands-free turns, stopped takes and unsent chat drafts. Open **Recordings** to listen, transcribe again or find the WAV files.
+
+![Meeting transcript with two editable speakers and separate microphone and playback labels](docs/codi-voice.png)
 
 ## Try it
 
@@ -13,15 +15,40 @@ Open **Office → Codi Voice**. Opening the app leaves the microphone off.
 | **Dictate** | Tap **Start dictation**, wait for **Listening**, speak and tap **Finish**. Edit the draft, then copy it or review a paste into the previous app. |
 | **Talk** | Ask aloud or type a question. Turn on **Hands-free turns** to listen again after each spoken reply. Switching away disarms hands-free mode. |
 | **Screen** | Choose **Capture window** and bring an app forward within three seconds. Ask about the preview. Use **Mark control** to locate a button or tap the preview to select a point yourself. |
-| **Meeting** | With everyone's permission, record the microphone and optionally the computer's playback. You can also open a 16-bit mono or stereo PCM WAV or paste text. Review the transcript before choosing **Make notes**. |
+| **Meeting** | With everyone's permission, record the microphone and optionally the computer's playback. You can also open a 16-bit mono or stereo PCM WAV or paste text. Tap a speaker to name them and a time to hear the original audio. |
+| **Chats** | Select QCodex or Codex, open a saved chat or start a new one. Listen to a reply or dictate a message, then review it before sending. |
 
-**F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops an operation. Saving creates a text file. Keep a copy of long transcripts before closing the app.
+**F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** exports a text file. Save a named transcript and notes before closing, even if you plan to keep the audio.
 
 Speech uses Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Hands-free conversation alternates listening and speaking. Screen mode uses individual snapshots.
 
+## Record a meeting
+
+1. Get permission from everyone first. Plug in for long sessions and avoid suspending the computer. Before an important session, record a short test and listen to the quietest person from their actual seat.
+2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the default output, including other apps and notifications. Headphones help keep playback out of the microphone.
+3. Leave **Label speakers** on. Choose **Auto** or the number of people who will actually speak into the microphone. For a class of seven speakers, choose **7**. If you are alone on your end of a Teams call, choose **1**. Remote speakers on a separate computer track always use Auto. The number also applies to a WAV you open.
+4. Tap **Record meeting**, confirm and wait for **Listening**. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
+5. Review the words, names and overlapping speech. Choose **Make notes**, then **Save**. Editing the transcript clears generated notes so you can regenerate them. Saved text includes the current names. Codi never enrolls a voice or learns names across meetings.
+
+Microphone and computer audio are separate sources. Speaker numbers start in order of appearance and stay separate between sources and appended recordings. For example, one microphone can carry all seven classroom voices. Codi flags some ambiguous passages as **Unlabeled**, **Overlap** or **Multiple speakers**. It can also assign a clear-looking label incorrectly. Distant voices, short interjections and simultaneous speech are especially difficult. A conference microphone near the group can improve the input.
+
+### Find and replay recordings
+
+**Recordings** lists the time, mode, duration, tracks and size. Choose a track, then use **Play**, **Pause**, the seek bar or the ten-second jumps. **Transcribe in Meeting** appends the recording to the current transcript with the current speaker settings. **Open folder** opens the selected take in the file manager. **All files** opens the archive, where you can move or delete takes. **Clear** only clears the current workspace.
+
+The default location is `~/.local/share/codi-voice/recordings/` under the user's data directory. Each take has a private dated folder containing `Microphone.wav` and, when requested, `Computer.wav`. File permissions restrict access to the user account. The audio is ordinary, unencrypted PCM. A clip imported with **Open WAV** stays in its original location. No new recording starts when you open the archive.
+
+| Duration | Microphone only | Microphone and computer |
+| --- | ---: | ---: |
+| 90 minutes | 173 MB | 346 MB |
+| 3 hours | 346 MB | 692 MB |
+| 4 hours | 461 MB | 922 MB |
+
+Codi updates the playable WAV headers during capture about every two seconds. If transcription fails or is stopped, reopen the recording to try again. Interrupted writes can lose recent audio. Losing a device can cut its track short. Recording cannot continue during sleep, hibernation or power loss.
+
 ## Install on Ubuntu
 
-Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 3.8 GiB plus caches. A working Vulkan loader is needed even when selecting CPU inference.
+Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 3.9 GiB plus caches and recordings. A working Vulkan loader is needed even when selecting CPU inference.
 
 Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 
@@ -37,7 +64,7 @@ python3 tools/setup.py
 
 Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
 
-To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. The `--artifacts DIR` option reads the eight named artifacts from a local directory. Ubuntu and Python packages are handled separately.
+To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
 
 ### Shortcuts
 
@@ -49,9 +76,23 @@ Bind one of these commands in your desktop's keyboard settings. No global shortc
 | `~/.local/bin/codi-voice --talk` | Open Talk |
 | `~/.local/bin/codi-voice --screen` | Open Screen with no automatic capture |
 | `~/.local/bin/codi-voice --notes` | Open Meeting with no automatic recording |
-| `~/.local/bin/codi-voice --stop` | Cancel a running operation |
+| `~/.local/bin/codi-voice --chats` | Browse saved chats |
+| `~/.local/bin/codi-voice --recordings` | Open the audio archive |
+| `~/.local/bin/codi-voice --stop` | Stop a local operation |
 
-### Optional assistants
+## Saved conversations
+
+![A synthetic QCodex conversation and a local draft waiting for review](docs/chats.png)
+
+Open **Chats**, choose a server, then use **Recent**, **Archived**, title search and **More chats**. Codi lists the selected local profile's saved conversations across projects. This does not sync another computer or the ChatGPT website. **Earlier** loads older turns. Only user and assistant text and attachment placeholders appear. Command results, private reasoning and inline media are omitted.
+
+**Read aloud** speaks the selection or latest reply locally. To hear new replies to your own sends while the conversation has focus, enable the Chats option under **Settings**. Each server and conversation has its own in-memory draft. Dictate or type, then use **Review & send** to check the server, conversation, project and text. Only the reviewed text goes into the new chat message. The selected provider can use account credits.
+
+- **New chat** starts a saved conversation on first send, using Codi's own workspace and a read-only file sandbox.
+- Continuing a project uses its context, tools and permissions. **Review update** adds guidance to a running task only when the server accepts input for the same turn. Use the original client for approvals, other input requests or cancelling a task.
+- Archived and child conversations are view-only. Codi checks the destination before sending. It never retries a send automatically. If the connection drops or you stop waiting, refresh before trying again. An accepted task can continue when you close Codi.
+
+### One-off requests and setup
 
 Choose **Ask QCodex**, review or edit the text, choose the account, then tap **Send once**. To share a captured image you must also check the attachment box. The request uses the selected account's model, usage limits and data policy. Codi sends no audio or prior conversation as part of that request. The assistant runtime may include its own instructions and metadata.
 
@@ -64,7 +105,7 @@ The bridge uses the [Codex app server](https://learn.chatgpt.com/docs/app-server
 
 If an assistant is unavailable, start it with `qcodex-pilot app-server daemon start` or `codex app-server daemon start`. Run `~/.local/bin/codi-voice --probe-assistants` to check both running servers. This opens empty, temporary threads without submitting model prompts. A successful probe checks the protocol and profile. Account balances and hosted model capabilities require separate checks.
 
-Codi requires an isolated temporary read-only thread with the expected provider. Text requests expose zero dynamic tools. Attaching a picture adds one tool that can suggest a marker. The assistant cannot operate the mouse or execute a command through that tool.
+**Ask QCodex** requires an isolated temporary read-only thread with the expected provider. Text requests expose zero dynamic tools. Attaching a picture adds one tool that can suggest a marker. The assistant cannot operate the mouse or execute a command through that tool.
 
 ## Privacy and limitations
 
@@ -72,11 +113,11 @@ Codi requires an isolated temporary read-only thread with the expected provider.
 - Capture reads the visible rectangle of the foreground window. Overlays and notifications inside it can appear in the image. Keep sensitive material out of view. Review the image before sending. Leaving Screen clears its snapshot and conversation.
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. It never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
-- Normal recordings are limited to three minutes. Meetings are limited to two hours. Meeting timestamps mark 36-second segments and identify the input source. Individual speakers are not identified. Check names, figures and decisions against your own notes.
-- Drafts and replies live in memory. Temporary audio is written to a private cache and removed after processing. A crash may leave temporary files. Save, clipboard use, assistant provider history and OS-level features such as hibernation have separate retention behavior.
+- Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
+- Text drafts and local answers live in memory. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
 
 ## Components
 
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles speech, [llama.cpp](https://github.com/ggml-org/llama.cpp) runs [Qwen3.5 4B](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), [Piper](https://github.com/OHF-Voice/piper1-gpl) uses the [LJSpeech medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium), and [Tesseract](https://github.com/tesseract-ocr/tesseract) checks control labels. Their respective licenses apply. Model weights and third-party runtime binaries are downloaded during installation.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles speech, [llama.cpp](https://github.com/ggml-org/llama.cpp) runs [Qwen3.5 4B](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), [Piper](https://github.com/OHF-Voice/piper1-gpl) uses the [LJSpeech medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium), and [Tesseract](https://github.com/tesseract-ocr/tesseract) checks control labels. [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/speaker-diarization/index.html) uses [pyannote segmentation](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) and [WeSpeaker embeddings](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) locally. Their respective licenses apply. Model weights and third-party runtime binaries are downloaded during installation.
 
 See [validation and benchmarks](docs/validation.md) for test commands, measured timings and known limits.

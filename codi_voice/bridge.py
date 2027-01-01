@@ -1,7 +1,7 @@
-"""A reviewed, one-turn handoff to a local Codex app server.
+"""Connect to a local Codex app server, and isolate one-off questions.
 
-The client's only dynamic tools return UI suggestions. There are no tools
-for file access, additional captures, command execution, or approving a click.
+Saved conversations use this transport via chats.py and can retain project
+tools. Only temporary screen questions expose a marker suggestion to the model.
 """
 
 from __future__ import annotations
@@ -109,6 +109,10 @@ def turn_input(text, image):
     return parts
 
 
+class Rejected(RuntimeError):
+    """An explicit JSON-RPC error response from the selected server."""
+
+
 class Session:
     def __init__(self, ws, product, stop):
         self.ws = ws
@@ -183,7 +187,7 @@ class Session:
             elif event.get("id") == self.counter:
                 if "error" in event:
                     code = event["error"].get("code", "")
-                    raise RuntimeError(
+                    raise Rejected(
                         f"{self.product} rejected {method} ({code}). Check the runtime and sign-in."
                     )
                 return event.get("result")
