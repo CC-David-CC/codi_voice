@@ -183,6 +183,25 @@ New saved chats use workspace-write with on-request approval. The runtime may st
 
 Drafts are separate by computer, provider and chat or new project selection. Switching views keeps a running terminal. Closing a terminal loses unsubmitted terminal input. The app server may keep working. Codi never automatically resends a prompt after a disconnect. Reopen or refresh and check the last turn first.
 
+### Work
+
+In **Chats**, choose the computer, project scope and account, then tap **Work**. Use **Working** or **Waiting** to narrow the list. **Refresh** checks for changes. Type a question or tap **Speak → Finish**, check the recognized words and tap **Ask**. Personal Work recordings are saved under Chats. The questions below use a small local set of phrases. Asking for a report reads that server's activity without starting an inference request.
+
+| Try saying | What to expect |
+| --- | --- |
+| “What is Astra working on?” | Matches a worker, chat or project name and shows the latest reported update. Pick the intended job if several match. |
+| “Which projects are waiting on me?” | Lists chats flagged by the server for input or approval. The original client owns its prompts. |
+| “Read me the last three failed tests.” | Checks up to 120 recent events for recognizable failing test runs in the selected chat. Reports up to three test names or runner failures. A failed command alone does not prove a test failed. |
+| “Summarize the changes before I approve them.” | Lists recorded file changes, status and approximate line counts on the latest turn. Shell edits may be missing. Review the diff in the original client. |
+| “Tell the 4090 worker to continue the benchmark.” | **Use draft** opens a proposal for review in Chats. Check the destination, permissions and text before sending. Some child workers only accept messages through a parent. |
+| “Read me the results when the job finishes.” | Tap **Read when done** to follow this turn. Leave Chats in the foreground on that computer, account and project to hear the result. **Unfollow** cancels the announcement. |
+
+![Work showing a synthetic job and one recorded change](docs/work.png)
+
+Work checks up to 90 recent conversations and 180 additional loaded or selected IDs, excluding archives. It labels a partial list. It checks the newest 12 turns for a followed result. Closing Codi clears these reminders. Spoken results can be heard by anyone nearby.
+
+**Stop task** requires a separate confirmation, even after a voice request. Check the computer, provider, project and turn. Codi checks again before requesting an interruption. It never retries automatically. If the connection drops, refresh before doing anything else. Stopping does not undo edits, roll back external actions or guarantee that subprocesses have stopped.
+
 ### Another computer
 
 On the client, install the native runtime for the account you want to use. Sign in on the target machine. Verify key-based SSH with a trusted host key and Python 3 there. Open the computer picker, tap **Add server**, enter a friendly name and SSH alias or `user@host`, then **Check SSH → Test → Use selection**. **Test** checks both app servers without sending chat text. The alias, display name and folders stay in `~/.config/codi-voice/servers.json`. **Remove** forgets the entry in Codi and leaves SSH settings intact.

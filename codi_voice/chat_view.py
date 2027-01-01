@@ -6,7 +6,8 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import bridge, chats, desktop, policy, server_view, servers
+from . import bridge, chats, desktop, policy, server_view, servers, work_view
+from .follow import Follows
 from .terminal_view import TerminalBook, background
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row, style_button
 
@@ -33,6 +34,7 @@ class ChatView(Gtk.Box):
         self.machines = servers.Machines()
         self.machine = self.machines.current
         self.connections = {}
+        self.follows = Follows(self)
         self.archived = False
         self.search = ""
         self.entries = []
@@ -185,8 +187,12 @@ class ChatView(Gtk.Box):
         self._render()
         self.reload()
 
+    def work(self):
+        work_view.open_work(self)
+
     def close(self):
         self.cancel_watch()
+        self.follows.close()
         self.terminals.close()
         for conn in self.connections.values():
             background(conn.close)
@@ -287,7 +293,7 @@ class ChatView(Gtk.Box):
         self.owner.info(f"New {self.product} chat. It will be saved after you send.")
         self.draft.grab_focus()
 
-    def _request(self, status, action, done):
+    def _request(self, status, action, done, *, on_error=None):
         product = self.product
         endpoint = self.endpoint()
 
@@ -295,7 +301,7 @@ class ChatView(Gtk.Box):
             with bridge.connect(product, stop, start=True, connection=endpoint) as session:
                 return action(session)
 
-        self.owner.run_job(status, run, done, remote=product, on_error=self._failed)
+        self.owner.run_job(status, run, done, remote=product, on_error=on_error or self._failed)
 
     def _failed(self, message):
         was_sending = self.sending
@@ -485,6 +491,9 @@ class ChatView(Gtk.Box):
         if owner.mode != "Chats":
             return
         ready = not owner.busy
+        owner.activity_button.set_sensitive(
+            ready and not self.machines.error and policy.allowed("agent_activity")
+        )
         if self.machines.error:
             owner.chat_new.set_sensitive(False)
             self.side.set_sensitive(ready)
@@ -751,6 +760,7 @@ class ChatView(Gtk.Box):
                 self.owner.info("Reply ready." if result.last_state == "completed" else "Task stopped.")
                 if (
                     was_waiting
+                    and not self.follows.knows(result.chat, result.last_id)
                     and self.owner.options.get("chat_say")
                     and self.owner.is_active()
                     and result.latest_reply

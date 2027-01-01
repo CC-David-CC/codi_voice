@@ -7,7 +7,7 @@ import os
 import threading
 import time
 
-from codi_voice import chats, paths
+from codi_voice import activity, chats, paths
 from codi_voice.bridge import connect
 from codi_voice.workspace import Scope
 
@@ -104,6 +104,38 @@ def saved(product, requests):
         assert update in json.dumps(requests[-1]["input"])
         assert any(update == m.text for m in finished.messages)
         print("Verified", product, "active turn steering and completion after disconnect")
+        assert activity.report(s, finished.chat, "status").head.state == "completed"
+        assert "No recorded" in activity.report(s, finished.chat, "changes").detail
+        assert "No failed" in activity.report(s, finished.chat, "tests").detail
+        entered.clear()
+        release.clear()
+        job = chats.submit(s, finished, HOLD)
+    assert entered.wait(timeout=7)
+    with connect(product, token) as s:
+        try:
+            current = wait_read(s, job.turn, active=True)
+            page = activity.board(s)
+            assert current.chat.key in [c.key for c in page.select("active")]
+            shown = activity.head(s, current.chat)
+            assert shown.can_stop and shown.turn == job.turn
+            assert activity.completion(s, shown) is None
+            activity.interrupt(s, shown)
+            for _ in range(80):
+                if activity.head(s, shown.chat).state == "interrupted":
+                    break
+                time.sleep(0.08)
+            else:
+                raise AssertionError("Turn did not stop")
+            assert "stopped" in activity.completion(s, shown)
+            try:
+                activity.interrupt(s, shown)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Retried a stale interruption")
+            print("Verified", product, "job list, exact interruption, follow and stale request rejection")
+        finally:
+            release.set()
         s.call("thread/archive", {"threadId": receipt.chat.id})
         archived = chats.list_chats(s, archived=True)
         assert len(archived.chats) == 1 and archived.chats[0].id == receipt.chat.id

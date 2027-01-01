@@ -86,6 +86,17 @@ done
 
 These exercises use an isolated network namespace, a new home and a local synthetic provider. The native app server runs in each provider configuration. The tests verify isolated text and image requests, marker proposals, saving and reopening, pagination, title search, conversation context, stale-turn rejection, updates to a running turn and read-only archives. The synthetic provider serves HTTP event streams. Some clients log WebSocket connection attempts before falling back to HTTP. No hosted inference is involved. To check two existing signed-in servers without submitting a turn, use `~/.local/bin/codi-voice --probe-assistants`.
 
+### Work reports and voice
+
+```bash
+out=$(mktemp -d)
+bash tests/check-audio.sh --work "$out"
+```
+
+On the Ally the Work fixture passed a synthesized question from a virtual microphone through capture, local recognition, explicit review and the waiting filter. It verified one saved Chats recording. The isolated GTK fixture checks name ambiguity, rerouting, clearing an outdated proposal, preserving an existing draft, stopping at the review screen and speaking a followed result once. Separate unit tests cover stale state, interruptions refused by policy and changed report targets.
+
+The app-server loopback check above exercises an actual running turn against a synthetic provider. Each installed client listed the active job, interrupted the confirmed turn, reported that outcome to the follower and refused another attempt on the completed interruption. Read-only probes also checked recent and loaded chat lists for both providers on the Ally and an SSH host. Where chats were available the probes exercised the status, tests and changes queries. They did not send instructions or stop existing jobs.
+
 ### Native terminal and remote work
 
 With Xvfb, GTK and VTE available, run the renderer check using the same offline provider and a fresh home.

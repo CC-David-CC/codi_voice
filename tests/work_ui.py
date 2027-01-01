@@ -1,0 +1,225 @@
+"""Real touch controls over a disposable, bounded app-server fixture."""
+
+import os
+import subprocess
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from gi.repository import Gdk, GLib, Gtk
+
+from codi_voice import activity, bridge, engine, paths, work_view
+from codi_voice.ui_parts import put, read
+from tests.test_activity import Server
+
+
+def voice(dialog, root, pump):
+    assert os.getenv("PULSE_SERVER", "").startswith("unix:/tmp/codi-audio.")
+    assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
+    with (
+        patch.object(paths, "MODELS", root / "models"),
+        patch.object(paths, "PCM", root / "engines" / "pulse" / "codi-pcm"),
+        patch.object(paths, "WHISPER", root / "engines" / "whisper" / "whisper-cli"),
+        patch.object(paths, "VOICE", root / "models" / paths.VOICE.name),
+        patch.dict(dialog.owner.options, microphone="qa_speech"),
+    ):
+        sample = paths.CACHE / "ask.wav"
+        engine.Speaker().synthesize("Which projects are waiting on me?", sample)
+        paths.private(paths.RECORDINGS)
+        before = set(paths.RECORDINGS.iterdir())
+        dialog.mic.clicked()
+        playback = None
+        try:
+            for _ in range(58):
+                pump(0.1)
+                if "Listening." in dialog.status.get_text():
+                    break
+            assert "Listening." in dialog.status.get_text(), dialog.status.get_text()
+            assert not dialog.ask_button.get_sensitive()
+            playback = subprocess.Popen(["paplay", "-d", "qa_input", sample])
+            for _ in range(100):
+                pump(0.1)
+                if playback.poll() is not None:
+                    break
+            assert playback.poll() == 0
+            pump(0.55)
+        finally:
+            dialog.mic.clicked()
+            engine.terminate(playback)
+        for _ in range(200):
+            pump(0.1)
+            if not dialog.busy:
+                break
+        assert "waiting" in dialog.entry.get_text().lower(), (
+            dialog.entry.get_text(),
+            dialog.status.get_text(),
+        )
+        assert dialog.filter == "all" and not dialog.request
+        dialog.ask_button.clicked()
+        pump(0.15)
+        assert dialog.filter == "waiting", dialog.entry.get_text()
+        new = set(paths.RECORDINGS.iterdir()) - before
+        assert len(new) == 1
+        folder = new.pop()
+        assert folder.name.endswith("Chats") and (folder / "Microphone.wav").stat().st_size > 50000
+        print("Spoken Work question, local recognition, review before Ask and one saved Chats take passed")
+
+
+def check(w, output, pump, save):
+    server = Server()
+    answers = []
+    pane = w.chat
+
+    @contextmanager
+    def connect(product, token, **kwargs):
+        assert product == server.product
+        yield server
+
+    def wait():
+        limit = time.monotonic() + 4
+        while w.busy:
+            assert time.monotonic() < limit
+            pump(0.04)
+        pump(0.12)
+
+    def inspect():
+        dialog = work_view.Work(pane)
+        dialog.dlg.show_all()
+        dialog.sync()
+        dialog.reload()
+
+        def ready():
+            end = time.monotonic() + 5
+            while dialog.busy:
+                assert time.monotonic() < end
+                pump(0.06)
+            pump(0.14)
+
+        def ask(question):
+            dialog.entry.set_text(question)
+            dialog.ask_button.clicked()
+            ready()
+
+        try:
+            ready()
+            assert dialog.board and dialog.board.live
+            assert len(dialog.rows.get_children()) == 3
+            assert dialog.dlg.get_size().width <= Gdk.get_default_root_window().get_width()
+            if os.getenv("CODI_TEST_VOICE_ROOT") and os.getenv("CODI_TEST_WORK"):
+                voice(dialog, Path(os.environ["CODI_TEST_VOICE_ROOT"]), pump)
+            ask("Which projects are waiting on me?")
+            assert len(dialog.rows.get_children()) == 1
+            assert "Waiting" in dialog.filters["waiting"].get_label()
+            ask("What is Astra working on?")
+            assert dialog.report.head.chat.nickname == "Astra"
+            assert dialog.buttons[dialog.report.head.chat.key].get_active()
+            assert len(dialog.rows.get_children()) == 3
+            assert "latest build" in read(dialog.text)
+            dialog.filters["all"].clicked()
+            ask("Read me the last three failed tests")
+            assert "test_voice" in read(dialog.text)
+            assert answers and "test_build" in answers[-1]
+            assert "private-argument" not in answers[-1]
+            dialog.modes["changes"].clicked()
+            ready()
+            assert "panel.py" in read(dialog.text)
+            assert dialog.dlg.get_size().height < Gdk.get_default_root_window().get_height()
+            save(dialog.dlg, output / "Work.png")
+            dialog.follow.clicked()
+            assert pane.follows.has(dialog.report.head)
+            dialog.follow.clicked()
+            assert not pane.follows.pending
+            with patch.object(work_view, "confirm", return_value=False):
+                dialog.interrupt.clicked()
+                assert not dialog.action
+            ask("Tell the 4090 worker to continue the benchmark.")
+            assert dialog.accept.get_label() == "Use draft" and "continue the benchmark" in read(
+                dialog.text
+            )
+            dialog.rows.get_children()[1].clicked()
+            ready()
+            assert not dialog.request and "continue the benchmark" not in read(dialog.text)
+            ask("Tell Astra to run a test")
+            dialog.entry.set_text("Tell Astra to run another test")
+            assert not dialog.request and not dialog.accept.get_sensitive()
+            ask("Tell Aurora to inspect the logs")
+            assert dialog.pending and len(dialog.rows.get_children()) == 3
+            dialog.rows.get_children()[1].clicked()
+            ready()
+            assert dialog.request and dialog.report.head.chat.nickname == "Astra"
+            dialog.rows.get_children()[2].clicked()
+            ready()
+            assert not dialog.request and not dialog.pending
+            dialog.select("waiting")
+            ask("Read me the results when the job finishes.")
+            assert dialog.pending and len(dialog.rows.get_children()) == 3
+            ask("Tell a missing worker to go home")
+            assert dialog.report is None and not dialog.accept.get_sensitive()
+        finally:
+            dialog.close()
+            dialog.dlg.destroy()
+            pump(0.15)
+
+    with (
+        patch.object(bridge, "connect", connect),
+        patch.object(w.speaker, "speak", side_effect=lambda text, _: answers.append(text)),
+    ):
+        w.choose("Chats")
+        wait()
+        assert w.activity_button.get_visible()
+        inspect()
+        assert not any(
+            method in ("turn/interrupt", "turn/start", "turn/steer") for method, _ in server.calls
+        )
+        put(pane.draft, "keep this unsent draft")
+        cls = work_view.Work
+
+        def scenario(p):
+            dlg = cls(p)
+
+            def ask():
+                if not dlg.board:
+                    return True
+                dlg.entry.set_text("Tell Astra to check the next build.")
+                dlg.ask()
+
+                def accept():
+                    if dlg.busy:
+                        return True
+                    dlg.dlg.response(Gtk.ResponseType.OK)
+                    return False
+
+                GLib.timeout_add(100, accept)
+                return False
+
+            GLib.timeout_add(100, ask)
+            return dlg
+
+        with patch.object(work_view, "Work", side_effect=scenario):
+            w.activity_button.clicked()
+        wait()
+        assert read(pane.draft) == "check the next build", (
+            read(pane.draft),
+            w.status.get_text(),
+            pane.view and pane.view.chat.title,
+            pane.reviewing,
+        )
+        assert pane.view.chat.nickname == "Astra"
+        assert not any(m in ("turn/start", "turn/steer") for m, _ in server.calls)
+        head = activity.head(server, pane.view.chat)
+        pane.follows.toggle(head)
+        token = threading.Event()
+        pane.follows.worker = token
+        pane.follows.apply(token, [(head, "A focused job result.", False)])
+        wait()
+        assert "focused job result" in answers[-1] and not pane.follows.pending
+        assert pane.follows.knows(head.chat, head.turn)
+        pane.new()
+        assert read(pane.draft) == "keep this unsent draft"
+        w.choose("Dictate")
+        assert not w.activity_button.get_visible()
+        print(
+            "Work filters, spoken tests, edits, review cancellation, follow once and isolated drafts passed"
+        )

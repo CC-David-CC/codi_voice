@@ -133,6 +133,8 @@ def managed(w, output, pump, save_window, activate):
         assert connect.call_count == 1 and connect.call_args.args[0] == "Codex"
         assert not p.primary.get_visible() and not p.switcher.get_visible()
         assert not p.compose.get_visible() and not p.mic.get_visible() and not view.chat_new.get_visible()
+        assert not view.activity_button.get_visible()
+        p.work()
         p.switch("QCodex")
         p.terminals.open()
         p.review()

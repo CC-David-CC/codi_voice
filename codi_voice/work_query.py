@@ -1,0 +1,110 @@
+"""Small local grammar for the Work panel. Parsing never performs an action."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Request:
+    kind: str
+    target: str = ""
+    draft: str = ""
+    read: bool = False
+
+
+def parse(text):
+    text = " ".join(text.strip().split()).rstrip(" ?.!")
+    text = re.sub(r"^(?:(?:hey )?codi,? |please |(?:could|can|would) you )+", "", text, flags=re.I)
+    if len(text) > 3000 or not text:
+        raise ValueError("Ask a short question about work or enter a worker’s name.")
+    found = re.fullmatch(r"(?:tell|ask|message) (?!me\b)(?:the )?(.{1,100}?) (?:to |that )(.+)", text, re.I)
+    if found:
+        return Request("draft", found[1], found[2])
+    query = text.casefold().replace("’", "'")
+    read = bool(re.match(r"^(?:read|say|speak|tell me)\b", query))
+    if re.search(r"\bwhen .{1,64}(?:finishes|is done|completes|ends|is finished)\b", query):
+        who = re.search(r"\bwhen (.+?) (?:finishes|is done|completes|ends|is finished)\b", query)
+        if who and read:
+            return Request("follow", who[1])
+    if re.search(
+        r"\b(waiting (?:on|for) me|need(?:s)? (?:my )?(?:input|approval|attention)|blocked|waiting for approval)\b",
+        query,
+    ):
+        return Request("waiting", read=read)
+    if re.search(r"\b(fail(?:ed|ing|ures?)? tests?|test failures?|tests? (?:that )?failed)\b", query):
+        who = re.search(
+            r"\b(?:tests?|test failures?|tests? (?:that )?failed) (?:in|for|on|from) (.+)$", query
+        )
+        return Request("tests", who[1] if who else "", read=read)
+    if re.search(r"\b(changes|changed files|what changed|patch|diff|edits)\b", query):
+        who = re.search(
+            r"\b(?:changes|changed files|changed|patch|diff|edits) (?:in|for|on|from|by) (.+)$", query
+        )
+        return Request("changes", who[1] if who else "", read=read)
+    if re.search(r"^(?:stop|cancel|interrupt)(?: |$)", query):
+        return Request("stop", re.sub(r"^\w+\s*", "", query))
+    if re.search(
+        r"\b(working now|currently working|running (?:jobs|tasks|projects)|is working|is running|active (?:jobs|projects|workers|tasks))\b",
+        query,
+    ):
+        return Request("active", read=read)
+    if re.search(
+        r"(?:^|\b)(all (?:jobs|projects|workers|tasks)|(?:what's|what is) happening|overview|all)$", query
+    ):
+        return Request("all", read=read)
+    for pattern in (
+        r".*?(?:what is|what's|what was) (.+?) (?:working on|doing|running)",
+        r".*?(?:how is|how's) (.+?)(?: doing| going)?",
+        r".*?\b(?:status|progress|update) (?:of|for|on|from) (.+)",
+        r"(?:show|find|check|open|read about) (.+)",
+    ):
+        match = re.fullmatch(pattern, query)
+        if match:
+            return Request("status", match[1], read=read)
+    if query in ("status", "read status", "read the status", "read me the status", "update"):
+        return Request("status", read=read)
+    if query.startswith(("tell ", "ask ", "message ", "send ", "approve ", "run ")):
+        raise ValueError("Try “Tell the build worker to continue”. You’ll review the draft in Chats.")
+    return Request("status", text, read=read)
+
+
+def words(text):
+    return " ".join(re.findall(r"\w+", text.replace("_", " ").casefold()))
+
+
+def refers_to_selection(target):
+    return words(target) in {
+        "",
+        "job",
+        "task",
+        "it",
+        "this",
+        "this chat",
+        "this job",
+        "the job",
+        "the task",
+        "this task",
+        "current",
+        "the current task",
+        "current job",
+    }
+
+
+def matches(target, entries, current=None):
+    """Use exact names first, surface ambiguity and never route by fuzzy guess."""
+    if refers_to_selection(target):
+        return tuple(c for c in entries if current and c.key == current.key)
+    query = words(target)
+    query = re.sub(r"^the | (?:worker|agent|job|thread|project|task)$", "", query)
+    if not query:
+        return ()
+    ranked = []
+    for chat in entries:
+        fields = [words(i) for i in (chat.nickname, chat.role, chat.title, chat.project, chat.model) if i]
+        rank = 0 if query in fields else 1 if any(" " + query + " " in " " + f + " " for f in fields) else 2
+        if rank < 2:
+            ranked.append((rank, chat))
+    best = min((rank for rank, _ in ranked), default=2)
+    return tuple(item for rank, item in ranked if rank == best)

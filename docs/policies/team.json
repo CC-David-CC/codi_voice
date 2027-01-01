@@ -1,7 +1,7 @@
 {
   "version": 1,
   "profile": "managed",
-  "allow": ["microphone", "agent_tasks"],
+  "allow": ["microphone", "agent_tasks", "agent_activity"],
   "providers": ["QCodex"],
   "ssh_hosts": ["team-workstation"],
   "recording_days": 30,

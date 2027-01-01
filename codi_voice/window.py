@@ -165,6 +165,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
             ),
         )
         self.external = add(head, button("Ask QCodex", self.external_dialog, "go-next-symbolic"))
+        self.activity_button = add(
+            head, button("Work", lambda: self.chat.work(), "view-list-symbolic", "plain")
+        )
+        self.activity_button.get_accessible().set_description(
+            "Check jobs or ask about a worker in the selected account."
+        )
         self.chat_new = add(
             head, button("New chat", lambda: self.chat.new(), "list-add-symbolic", "primary")
         )
@@ -615,6 +621,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             else "Stop this operation."
         )
         self.chat_new.set_visible(in_chats)
+        self.activity_button.set_visible(in_chats and policy.allowed("agent_activity"))
         self.external.set_visible(
             not in_chats
             and policy.allowed("agent_tasks")

@@ -34,6 +34,8 @@ CAPABILITIES = frozenset(
         "files",
         "terminal",
         "agent_tasks",
+        "agent_activity",
+        "agent_interrupt",
         "share_image",
     }
 )
@@ -145,8 +147,10 @@ def parse(raw):
         raise Invalid("Click control and image sharing require screen permission.")
     if "agent_tasks" not in allow and allow & {"terminal", "share_image"}:
         raise Invalid("Terminal and image sharing require agent_tasks.")
-    if not providers and ("agent_tasks" in allow or hosts):
-        raise Invalid("Select a provider to enable terminal, image sharing or SSH.")
+    if "agent_interrupt" in allow and not {"agent_tasks", "agent_activity"} <= allow:
+        raise Invalid("Interrupting jobs requires agent_activity and agent_tasks.")
+    if not providers and ("agent_tasks" in allow or "agent_activity" in allow or hosts):
+        raise Invalid("Select a provider for agent features or SSH.")
     return Policy(obj["profile"], allow, providers, hosts, days, audit)
 
 

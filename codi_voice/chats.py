@@ -67,6 +67,9 @@ class Chat:
     child: bool = False
     direct: bool | None = None
     host: str = "local"
+    nickname: str = ""
+    role: str = ""
+    parent: str = ""
 
     @property
     def key(self):
@@ -122,6 +125,9 @@ class Chat:
             child,
             row.get("canAcceptDirectInput"),
             host,
+            oneline(row.get("agentNickname"), 80),
+            oneline(row.get("agentRole"), 80),
+            oneline(row.get("parentThreadId"), 160),
         )
 
 
@@ -211,7 +217,7 @@ class History:
         return replace(self, messages=extra + self.messages, cursor=older.cursor)
 
 
-def list_chats(session, *, archived=False, search="", cursor=None, only=None, cwd=None):
+def list_chats(session, *, archived=False, search="", cursor=None, only=None, cwd=None, ids=None):
     """Request all source kinds in this account, across all projects."""
     product = session.product
     params = {
@@ -231,12 +237,16 @@ def list_chats(session, *, archived=False, search="", cursor=None, only=None, cw
         params.update(searchTerm=search.strip(), includeAttachedThreads=True)
     if only:
         params["includedThreadIds"] = [only]
+    if ids is not None:
+        if only or not 1 <= len(ids) <= PAGE_SIZE:
+            raise ValueError("Choose a page of chat IDs.")
+        params["includedThreadIds"] = list(ids)
     result = session.call("thread/list", params, 25)
     chats = []
     for row in result["data"]:
         if row.get("ephemeral") is not False or row.get("modelProvider") != bridge.PROVIDERS[product]:
             continue
-        if only and row.get("id") != only:
+        if (only and row.get("id") != only) or (ids is not None and row.get("id") not in ids):
             continue
         if cwd and row.get("cwd") != cwd:
             continue

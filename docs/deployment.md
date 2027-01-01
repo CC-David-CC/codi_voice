@@ -65,6 +65,8 @@ Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate l
 | `paste` | Enables reviewed paste into another application. |
 | `files` | Enables Codi's WAV import and text export dialogs and file-manager shortcuts. |
 | `agent_tasks` | Enables one-off and saved assistant instructions. Requires a provider. These can use project tools, account credits and networks. |
+| `agent_activity` | Enables Work for a permitted provider. Reads job status, assistant messages, file-change records and recent event data. That data can include sensitive commands and output. Supports local speech, including one-time completion announcements. |
+| `agent_interrupt` | Allows reviewed interruption of a single active turn, including turns started in another client. Requires `agent_tasks` and `agent_activity`. The example policies omit this capability. |
 | `share_image` | Enables the explicit one-off image checkbox. Requires screen and agent tasks. |
 | `terminal` | Embeds the native client with its own input, commands, permissions, login behavior and approvals. Requires agent tasks. |
 

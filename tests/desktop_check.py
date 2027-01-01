@@ -173,6 +173,15 @@ def main():
         input_ui.run(a, args.output)
         print("Desktop smoke passed for dictation")
         return
+    if os.getenv("CODI_TEST_WORK"):
+        from tests import work_ui
+
+        w = VoiceWindow(a)
+        activate(w)
+        work_ui.check(w, args.output, pump, save_window)
+        w.close()
+        print("Desktop smoke passed for Work")
+        return
     test = Gtk.Window(title="Disposable text window")
     test.set_default_size(850, 440)
     test.set_position(Gtk.WindowPosition.CENTER)
@@ -349,8 +358,9 @@ def main():
     w.clear()
     assert not read(w.draft)
     chat_ui.check(w, args.output, pump, save_window)
-    from tests import shared_ui
+    from tests import shared_ui, work_ui
 
+    work_ui.check(w, args.output, pump, save_window)
     shared_ui.check(w, args.output, pump, save_window, activate)
     shared_ui.managed(w, args.output, pump, save_window, activate)
     w.close()
