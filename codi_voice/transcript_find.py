@@ -6,6 +6,7 @@ import re
 
 from gi.repository import GLib, Gtk
 
+from . import speakers
 from .ui_parts import add, button, label, read
 
 
@@ -21,7 +22,11 @@ class TranscriptFind(Gtk.Box):
         self.entry.set_name("transcript-find")
         self.entry.set_placeholder_text("Find a word, name or time")
         self.entry.get_accessible().set_name("Find in transcript")
-        self.entry.set_width_chars(12)
+        self.entry.set_width_chars(9)
+        self.unclear = add(self, button("Unclear", self.review, style="scope", toggle=True))
+        self.unclear.get_accessible().set_description(
+            "Find speech gaps, overlapping, mixed and unlabeled speech"
+        )
         self.count = add(self, label("", "meta"))
         self.previous = add(self, button("Previous", lambda: self.move(-1), "go-up-symbolic"))
         self.next = add(self, button("Next", lambda: self.move(1), "go-down-symbolic"))
@@ -48,8 +53,15 @@ class TranscriptFind(Gtk.Box):
         if not self.active():
             return
         self.header.set_visible_child_name("title")
+        self.unclear.set_active(False)
         self.entry.set_text("")
         self.scan()
+
+    def review(self):
+        self.entry.set_sensitive(not self.unclear.get_active())
+        self.scan()
+        if self.active() and not self.unclear.get_active():
+            self.entry.grab_focus()
 
     def schedule(self, *_):
         if self.active():
@@ -64,12 +76,17 @@ class TranscriptFind(Gtk.Box):
         query = self.entry.get_text()
         self.matches = []
         self.index = 0
-        if query:
+        uncertain = self.unclear.get_active()
+        if uncertain:
+            self.matches = [
+                m.span("label") for m in speakers.HEADER.finditer(read(self.view)) if not m["number"]
+            ]
+        elif query:
             pattern = re.compile(re.escape(query), re.IGNORECASE)
             self.matches = [m.span() for m in pattern.finditer(read(self.view))]
         self.previous.set_sensitive(len(self.matches) > 1)
         self.next.set_sensitive(len(self.matches) > 1)
-        self.count.set_text("No matches" if query else "")
+        self.count.set_text("No matches" if query or uncertain else "")
         self.move(0)
         return False
 

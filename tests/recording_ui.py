@@ -46,6 +46,23 @@ def find_in_meeting(w, output, pump, save_window):
     assert finder.count.get_text() == "1 of 1"
     finder.close()
     assert read(w.draft) == original
+    # Only structured uncertain labels qualify. The same words in a normal
+    # utterance should never be mistaken for a warning.
+    extra = "\n\n[00:11 · Overlap · Recording] Overlap.\n\n[00:17 · Unlabeled · Recording] Unknown."
+    buf.insert(buf.get_end_iter(), extra)
+    finder.open()
+    finder.unclear.clicked()
+    pump()
+    assert len(finder.matches) == 2 + len(
+        [m for m in speakers.HEADER.finditer(original) if not m["number"]]
+    )
+    finder.previous.clicked()
+    assert finder.matches[finder.index][0] == len(original) + extra.index("Unlabeled")
+    assert w.get_size().width <= Gdk.get_default_root_window().get_width()
+    save_window(w, output / "Check-speakers.png")
+    finder.close()
+    buf.delete(buf.get_iter_at_offset(len(original)), buf.get_end_iter())
+    assert not finder.unclear.get_active() and finder.entry.get_sensitive() and read(w.draft) == original
     print("Transcript find, wrap, clear and keyboard access passed")
 
 

@@ -180,8 +180,11 @@ def library(w):
         content = pad(column(2), 11)
         r.add(content)
         for value, style in ((name, "recorded"), (description, "meta")):
-            line = add(content, label(value, style))
-            line.set_ellipsize(Pango.EllipsizeMode.END)
+            line = add(content, label(value, style, wrap=style == "meta"))
+            if style == "meta":
+                line.set_max_width_chars(60)
+            else:
+                line.set_ellipsize(Pango.EllipsizeMode.END)
         box.add(r)
         return r
 

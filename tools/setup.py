@@ -51,7 +51,7 @@ def valid(file, expected):
 
 def fetch(entry, offline_dir):
     name, digest, url = entry
-    dst = (CACHE_FILES if name.endswith((".tar.gz", ".tar.bz2")) else MODELS) / name
+    dst = (CACHE_FILES if name.endswith((".tar.gz", ".tar.bz2", ".nemo")) else MODELS) / name
     if valid(dst, digest):
         return dst
     part = dst.with_name(dst.name + ".partial")

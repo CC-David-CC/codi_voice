@@ -11,12 +11,13 @@ import subprocess as sp
 import tempfile
 import time
 import wave
+from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, diarize, paths, policy, speakers
+from . import archive, diarize, meeting_asr, paths, policy, speakers
 from .capture_state import RESERVE, Controls
 from .engine import check, terminate, transcribe
 from .speakers import stamp
@@ -403,12 +404,12 @@ def read_pcm(f, seconds):
     return samples.astype("<i2").tobytes()
 
 
-def _boundary(raw, offset, spans):
+def _boundary(raw, offset, spans, maximum=30):
     """Prefer a pause near the end of a Whisper context, away from a speaker's words."""
     import numpy as np
 
     # Leave enough context for the next phrase, even near the end of a file.
-    limit = min(30, len(raw) / (RATE * 2) - 3)
+    limit = min(maximum, len(raw) / (RATE * 2) - 3)
     start = offset + limit - 7
     end = offset + limit
     gaps = []
@@ -436,20 +437,21 @@ def _boundary(raw, offset, spans):
     return (end_sample - quiet * 320 - 800) * 2
 
 
-def _clips(label, file, turns, stop):
+def _clips(label, file, turns, stop, *, parakeet=False):
     pending = b""
     frames = 0
-    maximum = (30 if turns else WINDOW) * RATE * 2
+    seconds = meeting_asr.WINDOW if parakeet else 30 if turns else WINDOW
+    maximum = seconds * RATE * 2
     while True:
         check(stop)
         if len(pending) <= maximum:
-            pending += read_pcm(file, WINDOW)
+            pending += read_pcm(file, max(WINDOW, seconds))
         if not pending:
             return
         offset = frames / RATE
         until = maximum
         if turns and len(pending) > maximum:
-            until = _boundary(pending, offset, turns)
+            until = _boundary(pending, offset, turns, seconds)
         raw, pending = pending[:until], pending[until:]
         frames += len(raw) // 2
         yield offset, label, raw
@@ -468,6 +470,8 @@ def recognize(
     speaker_count=0,
     nemotron=True,
     checkpoint=None,
+    meeting_engine=None,
+    report=None,
 ):
     def stage(key, fn, *args, **kwargs):
         check(stop)
@@ -476,6 +480,15 @@ def recognize(
         return fn(*args, **kwargs)
 
     lines = []
+    engines = set()
+    if meeting_engine is not None and meeting_engine not in meeting_asr.CHOICES:
+        raise ValueError("Choose a supported meeting recognizer.")
+    prefer = meeting and meeting_engine in ("auto", "parakeet")
+    parakeet = prefer and meeting_asr.available()
+    if meeting and meeting_engine:
+        quick = meeting_engine == "base"
+    if prefer and not parakeet and meeting_engine == "parakeet":
+        progress("Parakeet unavailable. Using Whisper Small on this device.")
     labeled = meeting and label_speakers
     if labeled and (not isinstance(speaker_count, int) or not 0 <= speaker_count <= MAX_SPEAKERS):
         raise ValueError("Select Auto or the number of speakers.")
@@ -510,16 +523,53 @@ def recognize(
                     nemotron=nemotron,
                     status=lambda engine, src=label: progress(f"Finding speakers · {src} · {engine}"),
                 )
-        streams = [_clips(label, f, turns.get(label), stop) for label, f in files.items()]
-        for at, label, raw in heapq.merge(*streams, key=lambda item: item[0]):
+        streams = [
+            _clips(label, f, turns.get(label), stop, parakeet=parakeet) for label, f in files.items()
+        ]
+        queue = deque()
+        chunks = heapq.merge(*streams, key=lambda item: item[0])
+        # Never add an empty long pass and its retry to the same transcript.
+        while True:
+            retry = bool(queue)
+            if retry:
+                at, label, raw = queue.popleft()
+            else:
+                block = next(chunks, None)
+                if block is None:
+                    break
+                at, label, raw = block
             check(stop)
-            if len(raw) < RATE * 0.3 or level(raw) < 0.001:
+            seconds = len(raw) / (2 * RATE)
+            end = at + seconds
+            nearby = [span for span in turns.get(label, ()) if span[1] > at and span[0] < end]
+            detected = nearby if (speaker_count != 1 or (label == PLAYBACK and MIC in tracks)) else []
+            power = level(raw)
+            if len(raw) < RATE * 0.3 or not power or (power < 0.001 and not detected):
+                lines.extend(meeting_asr.missing([], detected, at, seconds, label))
                 continue
             if meeting:
                 progress(f"Transcribing {stamp(at)} of {stamp(duration)} · {label}")
             with wave.open(str(clip), "wb") as out:
                 out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                 out.writeframes(raw)
+            if parakeet:
+                result = stage(
+                    f"v1:parakeet:{label}:{at}:{len(raw)}", meeting_asr.recognize, clip, seconds, stop, cpu
+                )
+                if result:
+                    engines.add("Parakeet " + ("CPU" if result["device"] == "cpu" else "GPU"))
+                    words = result["words"]
+                    if not words and seconds > 30 and not retry:
+                        progress("Checking quiet speech in shorter sections.")
+                        length = 24 * RATE * 2
+                        for i in range(0, len(raw), length):
+                            queue.append((at + i / (2 * RATE), label, raw[i : i + length]))
+                        continue
+                    lines.extend(meeting_asr.missing(words, detected, at, seconds, label))
+                    lines.extend(meeting_asr.lines(words, nearby, at, label, labeled=labeled))
+                    continue
+                progress("Using Whisper Small for this section.")
+            engines.add("Whisper Base" if quick else "Whisper Small")
             if labeled:
                 segments = stage(
                     f"v1:timed:{label}:{at}:{len(raw)}",
@@ -530,8 +580,8 @@ def recognize(
                     quick=quick,
                     timed=True,
                 )
-                end = at + len(raw) / (2 * RATE)
-                nearby = [span for span in turns[label] if span[1] > at and span[0] < end]
+                if not segments:
+                    lines.extend(meeting_asr.missing([], detected, at, seconds, label))
                 lines.extend(speakers.align(segments, nearby, at, label))
                 continue
             text = stage(f"v1:text:{label}:{at}:{len(raw)}", transcribe, clip, stop, cpu=cpu, quick=quick)
@@ -539,4 +589,13 @@ def recognize(
                 lines.append(speakers.Line(at, label, None, text) if meeting else text)
     if not lines:
         raise ValueError("No speech recognized. Try speaking a little closer to the microphone.")
+    if meeting and report:
+        report(
+            meeting_asr.report(
+                lines,
+                engines,
+                speaker_count if labeled else 0,
+                counted_source=MIC if MIC in tracks else None,
+            )
+        )
     return speakers.render(lines, first_speaker) if meeting else " ".join(lines)

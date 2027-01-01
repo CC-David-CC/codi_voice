@@ -11,6 +11,7 @@ import socket
 import subprocess as sp
 import tempfile
 import threading
+import time
 import wave
 from contextlib import closing
 from pathlib import Path
@@ -318,9 +319,14 @@ def _whisper(wav, stop, cpu, quick, output=None):
             text=True,
             errors="replace",
         )
+        expired = False
+        deadline = time.monotonic() + (300 if backend == "cpu" else 120)
         try:
             while True:
                 check(stop)
+                if time.monotonic() > deadline:
+                    expired = True
+                    break
                 try:
                     out, _ = p.communicate(timeout=0.25)
                     break
@@ -329,7 +335,7 @@ def _whisper(wav, stop, cpu, quick, output=None):
         finally:
             terminate(p)
         check(stop)
-        if p.returncode == 0:
+        if not expired and p.returncode == 0:
             if timed:
                 try:
                     segments = json.loads(output.read_text())["transcription"]
@@ -342,6 +348,10 @@ def _whisper(wav, stop, cpu, quick, output=None):
             if timed:
                 return [{"text": text}] if text else []
             return text
+    if expired:
+        raise TimeoutError(
+            "Whisper timed out. Try a shorter clip or retry after checking the audio device."
+        )
     raise RuntimeError("Whisper could not transcribe this recording. Use a mono or stereo PCM WAV.")
 
 

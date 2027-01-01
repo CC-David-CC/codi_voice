@@ -124,7 +124,12 @@ class Meetings:
     def options(self):
         settings = self.owner.speaker_options()
         settings.pop("first_speaker", None)
-        return dict(settings, quick=self.owner.options["quick"], cpu=self.owner.options["cpu"])
+        return dict(
+            settings,
+            quick=self.owner.options["quick"],
+            cpu=self.owner.options["cpu"],
+            meeting_engine=self.owner.options["meeting_engine"],
+        )
 
     def attach(self, folder, recording=False):
         self.flush()
@@ -166,15 +171,17 @@ class Meetings:
             try:
                 tracks = projects.tracks_for(item)
                 cache = projects.Checkpoint(self.store, item["id"], tracks)
+                reports = []
                 text = audio.recognize(
                     tracks,
                     token,
                     lambda msg: GLib.idle_add(self.progress, msg, item),
                     meeting=True,
                     checkpoint=cache,
+                    report=reports.append,
                     **json.loads(item["options"]),
                 )
-                result = (text, tracks)
+                result = (text, tracks, reports[0] if reports else "")
             except engine.Cancelled:
                 pass
             except (ValueError, RuntimeError) as exc:
@@ -221,13 +228,16 @@ class Meetings:
                 if current and not self.flush():
                     self.store.state(uid, "paused")
                 else:
-                    doc = projects.append_transcript(self.store.read(key), *result)
-                    if self.store.save(key, doc, "Added recording", job=uid):
+                    text, tracks, summary = result
+                    doc = projects.append_transcript(self.store.read(key), text, tracks)
+                    if self.store.save(key, doc, "Added recording", job=uid, summary=summary):
                         if current:
                             self.load(key)
                         if not w.busy:
                             w.info(
-                                f"Transcript saved in {self.store.title(key)}. Review words and speakers."
+                                "Saved · " + summary
+                                if current and summary
+                                else f"Transcript saved in {self.store.title(key)}. Review words and speakers."
                             )
         except OSError, sqlite3.Error, ValueError:
             w.info("Could not save transcript. Resume the job after checking storage.")

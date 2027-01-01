@@ -42,6 +42,12 @@ def doctor(probe=False):
         ok = importlib.util.find_spec(module) is not None
         success &= ok
         print("Ready  " if ok else "Missing", module)
+    if paths.PARAKEET.exists():
+        from . import meeting_asr
+
+        ok = meeting_asr.available()
+        print("Ready  " if ok else "Invalid", paths.PARAKEET.name)
+        success &= ok
     if probe:
         from . import bridge
 

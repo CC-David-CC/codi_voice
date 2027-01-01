@@ -29,7 +29,7 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 - [x] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
 - [x] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
 - [x] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
-- [ ] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
+- [x] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
 
 ## P2 · Dictation
 
@@ -56,4 +56,4 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 Test the same audio across candidates and processors. Measure transcription errors, speaker attribution, missed overlap, processing time and memory separately. Compare matched room microphones and headsets as well as controlled noise, low levels, clipping, distance and simultaneous voices. Keep synthetic scores separate from human speech. A model's speed on a server GPU does not establish its speed on a handheld.
 
-The speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. Compare Whisper, Parakeet TDT and streaming Nemotron ASR before changing transcription defaults. Keep microphone recordings on the device throughout this evaluation.
+The speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. The [speech comparison](benchmarks.md) led to a separate Automatic setting for recorded meetings. It selects verified Parakeet TDT v2 where available, with Whisper Small for fallback and a manual choice for overlapping speech. Keep expanding evaluation to more rooms, ages, speakers and devices.

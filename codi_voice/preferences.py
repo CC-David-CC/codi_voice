@@ -7,7 +7,7 @@ import subprocess
 
 from gi.repository import Gtk, Pango
 
-from . import archive, audio, paths, policy
+from . import archive, audio, meeting_asr, paths, policy
 from .ui_parts import add, column, dialog, label, pad, row
 
 
@@ -18,6 +18,7 @@ def options():
         "say": True,
         "chat_say": False,
         "nemotron": True,
+        "meeting_engine": "auto",
         "microphone": "",
         "output": "",
         "meeting_days": 0,
@@ -32,6 +33,8 @@ def options():
             if type(default) is int and value not in archive.RETENTION:
                 continue
             if type(default) is str and (len(value) > 512 or not all(c.isprintable() for c in value)):
+                continue
+            if key == "meeting_engine" and value not in meeting_asr.CHOICES:
                 continue
             defaults[key] = value
     except OSError, ValueError, AttributeError:
@@ -108,7 +111,13 @@ def settings(owner):
         fields[key] = field.get_active
     explain(
         speech,
-        "Whisper transcribes English. Qwen runs locally. For more than 8 speakers, select the count in Meeting. Codi then uses WeSpeaker, which is also available when Nemotron is off.",
+        "Whisper handles English voice input. Qwen runs locally. For phone audio or a wrong speaker count, select the count in Meeting. WeSpeaker handles count corrections and groups over eight.",
+    )
+    models = choice(speech, "Meeting speech", meeting_asr.CHOICES, options["meeting_engine"])
+    fields["meeting_engine"] = models.get_active_id
+    explain(
+        speech,
+        "Automatic uses verified Parakeet for recorded meetings when installed, with Whisper Small as fallback. Try Small for frequent overlap. Check labels against audio.",
     )
     sound = page("Audio")
     for kind, key, title in (("sources", "microphone", "Microphone"), ("sinks", "output", "Output")):

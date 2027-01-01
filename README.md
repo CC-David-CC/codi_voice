@@ -1,6 +1,6 @@
 # Codi Voice
 
-[Roadmap and app boundaries](docs/ROADMAP.md) · [Validation and benchmarks](docs/validation.md) · [Shared and managed deployment](docs/deployment.md)
+[Roadmap and app boundaries](docs/ROADMAP.md) · [Validation](docs/validation.md) · [Speech comparisons](docs/benchmarks.md) · [Shared and managed deployment](docs/deployment.md)
 
 Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions, screen assistance and meeting transcripts with speaker labels. The Chats tab connects to QCodex and OpenAI Codex on this computer or a named SSH host.
 
@@ -28,7 +28,7 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 
 **F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** exports a text file. Meeting projects save locally as you work. Use **New** to start a separate meeting.
 
-Speech uses Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Hands-free conversation alternates listening and speaking. Screen mode uses individual snapshots.
+Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Hands-free conversation alternates listening and speaking. Screen mode uses individual snapshots.
 
 ## Record a meeting
 
@@ -39,6 +39,10 @@ Speech uses Whisper Small by default. Under **Settings**, select Whisper Base fo
 3. Leave **Label speakers** on. Choose **Auto** or the number of people who will actually speak into the microphone. For a class of seven speakers, choose **7**. If you are alone on your end of a Teams call, choose **1**. Remote speakers on a separate computer track always use Auto. The number also applies to a WAV you open.
 4. Tap **Record meeting**, confirm and wait for **Listening**. Use **Pause** to discard incoming audio until you resume. The microphone stream stays open. **Bookmark** saves the current playback position. The timer shows recorded time and the shorter of remaining storage or the four-hour limit. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
 5. Use **Find** or **Ctrl+F** to jump to a word, name or timestamp. Check the words and speakers against the recording. Choose **Make notes** to index the transcript. Tap an underlined excerpt to hear the original passage and some surrounding conversation. **Save** exports the current text, categories and personal notes.
+
+**Settings → General → Meeting speech** defaults to Automatic. With [the optional Parakeet model](#optional-english-meeting-recognition), Codi uses Parakeet for recorded meetings. Otherwise it uses Whisper Small. Automatic tries the GPU first unless you selected CPU. For frequent interruptions or overlapping voices, compare Whisper Small. Use a new project and **Recordings** to transcribe the same audio with different settings.
+
+Use **Find → Unclear** to step through uncertain speaker labels and **Check audio** markers. A blank marker means Codi detected possible speech but found no words there. Tap the timestamp, listen and fill in what you can verify. **Projects → Audio** shows the recognizer and review counts for a completed job. The checks miss some errors. Always verify consequential statements against the audio.
 
 ### Return to a meeting
 
@@ -93,6 +97,18 @@ python3 tools/setup.py
 Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper and [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
 
 To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 or 0.2 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
+
+### Optional English meeting recognition
+
+After setup, install [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) with the regular user account. Allow another 10 GiB free for conversion, including the checkpoint and caches. The finished Q8_0 model occupies about 668 MiB.
+
+```bash
+sudo apt-get install bubblewrap
+python3 tools/prepare_parakeet.py
+~/.local/bin/codi-voice --doctor
+```
+
+The tool verifies the source and conversion, uses a temporary CPU PyTorch environment and runs the converter without network access. Restart Codi after installation. For a disconnected device use `--gguf FILE` with the exact verified conversion, or `--offline DIR` with the pinned checkpoint, converter archive and an already populated uv package cache. See [measurements, versions and attribution](docs/benchmarks.md) for details. Codi keeps the normal Whisper path available if Parakeet is missing or fails.
 
 ### Shortcuts
 

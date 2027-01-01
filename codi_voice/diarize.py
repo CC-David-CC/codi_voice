@@ -8,6 +8,7 @@ import os
 import resource
 import subprocess
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -17,9 +18,21 @@ from .engine import check, native_env, terminate
 NEMOTRON_LIMIT = 8
 
 
+def _deadline(source, *, cluster=False):
+    # Some backends have no progress callback. Allow slower CPU machines,
+    # but don't block every other meeting forever after a driver hang.
+    try:
+        with wave.open(str(source), "rb") as f:
+            duration = min(14405, f.getnframes() / f.getframerate())
+    except EOFError, wave.Error, OSError, ZeroDivisionError:
+        duration = 0
+    return time.monotonic() + 60 + duration * (1.5 if cluster else 0.5)
+
+
 def _nemotron(source, stop, device):
     """Carry the speaker cache through the file, including meetings longer than full attention supports."""
     try:
+        deadline = _deadline(source)
         with Path(source).open("rb") as wav:
             proc = subprocess.Popen(
                 [
@@ -43,6 +56,8 @@ def _nemotron(source, stop, device):
             try:
                 while True:
                     check(stop)
+                    if time.monotonic() > deadline:
+                        return None
                     try:
                         output = proc.communicate(timeout=0.25)[0]
                         break
@@ -90,6 +105,7 @@ def _cluster(source, stop, progress, count):
     if not all(p.is_file() for p in (paths.SEGMENTATION, paths.EMBEDDING)):
         return []
     try:
+        deadline = _deadline(source, cluster=True)
         with Path(source).open("rb") as wav:
             # The path and audio stay out of the process arguments. The worker
             # inherits an open seekable file and returns only times and numbers.
@@ -105,6 +121,8 @@ def _cluster(source, stop, progress, count):
                 reported = None
                 while True:
                     check(stop)
+                    if time.monotonic() > deadline:
+                        return []
                     try:
                         output = proc.communicate(timeout=0.3)[0]
                         break
@@ -112,14 +130,19 @@ def _cluster(source, stop, progress, count):
                         partial = (exc.output or b"").split(b"\n")
                         if len(partial) > 1 and partial[-2].isdigit() and partial[-2] != reported:
                             reported = partial[-2]
-                            progress(int(reported))
+                            if progress:
+                                progress(int(reported))
             finally:
                 terminate(proc)
             check(stop)
         if proc.returncode == 0 and output:
             result = json.loads(output.splitlines()[-1])
-            return [(float(a), float(b), int(who)) for a, b, who in result if 0 <= a < b and who >= 0]
-    except OSError, ValueError, TypeError:
+            return sorted(
+                (float(a), float(b), int(who))
+                for a, b, who in result
+                if 0 <= a < b and math.isfinite(b) and isinstance(who, int) and who >= 0
+            )
+    except OSError, ValueError, TypeError, OverflowError:
         pass
     return []
 

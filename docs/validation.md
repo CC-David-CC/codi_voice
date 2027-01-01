@@ -83,6 +83,10 @@ In a separate Qwen3.5 4B test, reading a 930 × 520 example window took 8.27 sec
 
 One uncorrected model guess placed a marker four pixels outside the example button. The OCR check centered that same guess inside the button. A distant guess remained unconfirmed. Manual review is still required.
 
+## Meeting speech and fallback
+
+See [model comparisons](benchmarks.md) for three human meetings, controlled seven-voice tests, licensing and reproduction. On the Ally a simulated Parakeet GPU timeout sent a seven-voice recording through the real CPU implementation. Simulating timeouts on both paths sent the same recording to Whisper Small. Both runs and the normal Vulkan path produced seven speaker labels. Unit tests also cover cancellation, malformed output, stalled workers, private staging, checksum changes, missing words and time offsets after shorter retries.
+
 ## Long meetings
 
 The two duration tests cover different parts of the application. A long WAV exercises inference, attribution and memory use. The real-time test exercises the live recording path and file checkpoints with two private virtual devices. Neither uses a physical microphone.

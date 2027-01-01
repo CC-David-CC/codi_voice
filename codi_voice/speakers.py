@@ -8,6 +8,7 @@ from dataclasses import dataclass
 UNLABELED = "Unlabeled"
 OVERLAP = "Overlap"
 MIXED = "Multiple speakers"
+GAP = "Check audio"
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,7 @@ def render(lines, first=1):
             who = f"Speaker {number}"
         parts = (stamp(line.at), who, line.source)
         header = " · ".join(v for v in parts if v)
-        output.append(f"[{header}] {line.text}")
+        output.append(f"[{header}] {line.text}".rstrip())
     return "\n\n".join(output)
 
 
@@ -124,7 +125,7 @@ def render(lines, first=1):
 HEADER = re.compile(
     r"^\[(?P<time>[0-9]{2,3}:[0-5][0-9](?::[0-5][0-9])?) · "
     r"(?P<label>(?:(?P<name>[^\[\]·\r\n]{1,48}) \()?Speaker (?P<number>[1-9][0-9]{0,7})(?(name)\))"
-    r"|Overlap|Unlabeled|Multiple speakers)"
+    r"|Overlap|Unlabeled|Multiple speakers|Check audio)"
     r" · (?P<source>Microphone|Computer|Recording)\]",
     re.MULTILINE,
 )

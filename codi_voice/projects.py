@@ -206,7 +206,7 @@ class Store:
                         continue
                 yield dict(row)
 
-    def save(self, key, doc, reason="Edited", job=None):
+    def save(self, key, doc, reason="Edited", job=None, summary=""):
         packed = pack(doc)
         now = time.time()
         with self.session() as db:
@@ -214,8 +214,8 @@ class Store:
             if job:
                 # This transaction commits the transcript and completion together.
                 if not db.execute(
-                    "UPDATE jobs SET state='done',message='' WHERE id=? AND project=? AND state='running'",
-                    (job, key),
+                    "UPDATE jobs SET state='done',message=? WHERE id=? AND project=? AND state='running'",
+                    (summary, job, key),
                 ).rowcount:
                     return False
                 db.execute("DELETE FROM progress WHERE job=?", (job,))
