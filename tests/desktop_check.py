@@ -167,6 +167,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_ACCESS"):
+        from tests import access_ui
+
+        access_ui.check(a, args.output, pump, save_window, activate)
+        print("Desktop smoke passed for keyboard access")
+        return
     if os.getenv("CODI_TEST_STORAGE"):
         from tests import storage_ui
 

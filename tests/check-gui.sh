@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" GDK_BACKEND=x11 GIO_USE_VFS=local
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
-unset DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME WAYLAND_DISPLAY
+unset DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS NO_AT_BRIDGE XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME WAYLAND_DISPLAY
 xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run-session -- bash -eu -c '
     export CODI_TEST_DISPLAY="$DISPLAY"
     xfwm4 --compositor=off >"$GUI_TEST/wm.log" 2>&1 &

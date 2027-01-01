@@ -30,6 +30,26 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 
 Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Screen mode uses individual snapshots.
 
+## Reading, keyboard and touch
+
+Choose **Settings → Reading** for larger text, high contrast or reduced motion. Reading size applies to drafts, replies, transcripts and other text areas. **Expand** or **F11** opens a single read-only pane outside Chats. In a meeting, switch between **Transcript** and **Notes** to follow the evidence. You can still play audio, read the visible text aloud and zoom. Choose **Restore** to edit again.
+
+![Two notes with the same timestamp from different test recordings in expanded reading view](docs/reading.png)
+
+| Keys | Action |
+| --- | --- |
+| **F1**, **Ctrl+,** | Show shortcuts or open Settings |
+| **Ctrl+1** through **Ctrl+5** | Switch among the visible modes in their displayed order |
+| **F6**, **Tab** | Move between sections or individual controls. Add **Shift** to go back. |
+| **Ctrl++**, **Ctrl+−**, **Ctrl+0** | Change reading size for this session or restore the saved setting. Text areas go up to 200% and the native terminal up to 150%. |
+| **Ctrl+F** in Meeting | Find words and timestamps |
+| **F7**, **F9** in Meeting | Choose the next note or the next linked timestamp. Add **Shift** for the previous one. |
+| **Alt+Enter**, **Alt+S** in Meeting | Play the selected source or edit the speaker on the current transcript line |
+| **Arrows** in the Screen preview | Move the marker. Add **Shift** for a finer step. **Enter** opens a separate click review. **Esc** cancels. |
+| **Ctrl+Shift+F6** in a terminal | Return to chat controls. Other keys go to the native client while it has focus. |
+
+Shared has its own **Large text** and **Contrast** buttons. They only apply to the current session. Personal preferences remain separate.
+
 ## Talk and listen
 
 ![Touch controls during a simulated interruption](docs/talk.png)

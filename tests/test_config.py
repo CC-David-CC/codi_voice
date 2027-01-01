@@ -39,6 +39,8 @@ class Configuration(unittest.TestCase):
             b'{"microphone":"first","microphone":""}',
             b"[" * 4000,
             b"null",
+            b'{"reading":"4000"}',
+            b'{"contrast":"yes"}',
             b'{"say":3}',
             b'{"push_to_talk":true,"talk_history":true,"other_days":NaN}',
             b'{"output":"\\udc00"}',

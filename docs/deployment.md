@@ -22,6 +22,14 @@ Choose a story idea, tap **Speak** and then **Finish**. Listening stops automati
 
 The microphone and speech playback use anonymous [Linux memory files](https://man7.org/linux/man-pages/man2/memfd_create.2.html). No WAV is added to the archive. These are not guarantees of secure erasure. Screen captures, other processes, memory dumps, swap and hibernation are outside the app. In particular, [X11 clients can have broad access to a display](https://www.x.org/guide/communication/). Enforce isolation at the operating system or device level.
 
+## Accessible setup
+
+![Shared on the compact test desktop with both reading options enabled](shared-contrast.png)
+
+Shared keeps **Large text** and **Contrast** in the current window. Personal and managed users can choose **Settings → Reading**. Codi follows GTK's HighContrast theme and disabled animations. Reduced motion stops the idle waveform and custom swipe inertia. Live meters still update. Use [keyboard navigation](../README.md#reading-keyboard-and-touch) to change panes, navigate evidence and leave an embedded terminal.
+
+Test your actual desktop magnification, screen reader, keyboard layout, hardware controls and input devices with users. In particular, check focus in native clients, spoken output routing and visibility of review dialogs. A window snapshot is still an image. The marker requires visual verification. Disable desktop control where the user cannot independently check a proposed click.
+
 ## Deployment policy
 
 Use the examples as starting points. Install the policy separately. The [managed package](managed-build.md) requires an approved policy even when `/etc/codi-voice` is absent. A personal installation defaults to Personal when that directory is absent. With the directory present, both launchers require `/etc/codi-voice/policy.json`. Both the directory and the regular file must be owned by root, free of symlinks and unwritable by group and others. Make the file readable by users. An invalid configuration stops startup. No environment variable or CLI flag replaces an installed policy. The `--shared` flag can only reduce access.

@@ -73,6 +73,7 @@ class ChatView(Gtk.Box):
         self.query = add(search, Gtk.SearchEntry(), True)
         self.query.set_width_chars(11)
         self.query.set_placeholder_text("Search titles")
+        self.query.get_accessible().set_name("Search saved chat titles")
         self.query.connect("activate", lambda *_: self.search_now())
         self.query.connect("search-changed", self._on_search)
         add(search, icon_button("system-search-symbolic", "Search saved chats", self.search_now))
@@ -113,6 +114,7 @@ class ChatView(Gtk.Box):
         )
         add(sheet, Gtk.Separator())
         self.transcript_box, self.transcript, self.hint = editor("", False, "conversation")
+        self.transcript.get_accessible().set_name("Saved conversation")
         self.transcript.set_top_margin(4)
         self.transcript.set_bottom_margin(5)
         if self.owner.compact:
@@ -126,6 +128,7 @@ class ChatView(Gtk.Box):
         buf.connect("notify::has-selection", lambda *_: self.sync())
         self.notice = add(sheet, single(style="chat-status", end=True))
         self.compose, self.draft, self.placeholder = editor("Dictate or type a message…")
+        self.draft.get_accessible().set_name("Chat draft")
         self.compose.set_size_request(-1, 80 if self.owner.compact else 117)
         self.draft.get_buffer().connect("changed", lambda *_: self.sync())
         add(sheet, self.compose)
@@ -142,6 +145,7 @@ class ChatView(Gtk.Box):
             icon_button("edit-copy-symbolic", "Copy selection or latest reply", self.copy_reply),
         )
         self.level = add(self.actions, Gtk.ProgressBar(), True)
+        self.level.get_accessible().set_name("Chat microphone level")
         self.level.set_no_show_all(True)
         self.time = add(self.actions, label("00:00", "meta"))
         self.time.set_no_show_all(True)

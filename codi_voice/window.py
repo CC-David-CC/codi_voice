@@ -22,11 +22,13 @@ from . import (
     insertion,
     markers,
     meeting_view,
+    navigation,
     partial,
     paths,
     policy,
     preferences,
     projects,
+    reading,
     screen_view,
     settings,
     shortcut,
@@ -36,6 +38,7 @@ from . import (
 )
 from .chat_view import ChatView
 from .meeting_work import Meetings
+from .reader import Reader
 from .recording_view import recordings
 from .speaker_view import SpeakerNames
 from .talk_view import Conversation
@@ -121,6 +124,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.finish = threading.Event()
         self.settings = settings.Settings()
         self.options = self.settings.values
+        self.appearance = reading.Appearance(self, self.options)
         self.words = vocabulary.Vocabulary.load()
         self.voice_draft = dictation.Draft()
         self.push = shortcut.PushToTalk(self)
@@ -214,7 +218,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.preview.set_size_request(180, 110)
         self.preview.on_pick = lambda x, y: self.review_point(bridge.Point("Selected point", x, y, "user"))
         self.stage.add_named(self.preview, "image")
-        self.preview.get_accessible().set_description("Tap the preview to choose a point and review it.")
+        self.preview.get_accessible().set_name("Window preview")
+        if policy.allowed("control"):
+            self.preview.keyboard(self.move_marker, self.review_marker)
         self.timer = add(panel, label("", "time", align=0.5))
         self.levels = add(panel, Gtk.Grid(column_spacing=12, row_spacing=6))
         self.level, self.computer_level = Gtk.ProgressBar(), Gtk.ProgressBar()
@@ -290,6 +296,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         self.replay = add(bar, button("Read aloud", self.read_aloud, "audio-volume-high-symbolic", "plain"))
         self.erase = add(bar, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
+        self.reader = Reader(self, paper, header, bar, side)
         self.writing = add(paper, row(8))
         self.style = add(self.writing, Gtk.ComboBoxText(), True)
         self.style.set_name("draft-style")
@@ -325,7 +332,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.draft.get_buffer().connect("changed", self.editing)
         self.names = SpeakerNames(self)
         self.finder = TranscriptFind(self.draft, header)
-        action_row = add(paper, row(9))
+        action_row = self.text_actions = add(paper, row(9))
         self.copy_button = add(action_row, button("Copy", self.copy, "edit-copy-symbolic"))
         self.last_paste = add(
             action_row, button("Last paste", self.review_last_paste, "edit-undo-symbolic")
@@ -357,6 +364,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 "privacy",
             ),
         )
+        self.help_button = add(
+            foot, button("F1 Help", lambda: navigation.shortcuts(self), style="quick-help")
+        )
+        self.help_button.get_accessible().set_name("Keyboard shortcuts, F1")
         self.tabs_busy = [
             self.last_paste,
             self.writing,
@@ -412,7 +423,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         cr.set_line_width(pitch * 0.51)
         for i, amp in enumerate(bars):
             x = w / 2 + (i - len(bars) // 2) * pitch
-            if self.recording:
+            if self.recording and not self.appearance.reduced:
                 amp *= 0.18 + 0.88 * max(self.level.get_fraction(), self.computer_level.get_fraction())
             height = min(h * 0.73, 146) * amp
             cr.set_source_rgba(0.83, 0.97, 0.66, 0.46 + 0.51 * min(1, amp + 0.3))
@@ -567,6 +578,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.draft.set_editable(not self.busy and not locked)
         self.file_button.set_sensitive(not self.busy and not locked)
         self.mic.set_sensitive(not locked and (not self.busy or self.recording or self.talk.speaking))
+        self.reader.expand.set_sensitive(not self.busy and bool(filled or result))
+        self.reader.sync()
 
     def choose(self, mode, initial=False):
         if mode == "Meeting" and self.meetings.problem and not self._choosing:
@@ -580,6 +593,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         if self._choosing or self.busy:
             return
+        self.reader.close()
         self._choosing = True
         for n, b in self.tabs.items():
             b.set_active(n == mode)
@@ -693,6 +707,27 @@ class VoiceWindow(Gtk.ApplicationWindow):
             hint = self.meetings.recovery
             self.subtext.set_text("Use Projects to review saved versions, or start a new meeting.")
         self.prompt.set_text(hint)
+        self.draft.get_accessible().set_name(
+            {
+                "Screen": "Question about the selected window",
+                "Talk": "Message to Codi",
+                "Meeting": "Meeting transcript",
+                "Dictate": "Dictation draft",
+            }[mode]
+        )
+        self.result.get_accessible().set_name(
+            {
+                "Screen": "Window answers",
+                "Talk": "Conversation with Codi",
+                "Meeting": "Meeting notes and evidence",
+                "Dictate": "Assistant response",
+            }[mode]
+        )
+        self.result.get_accessible().set_description(
+            "F7 moves between notes. Alt+Enter plays the selected source."
+            if mode == "Meeting"
+            else "Read-only text. Tab moves to the next control."
+        )
         self.draft.get_accessible().set_description(hint)
         self.kicker.set_text(
             {
@@ -727,6 +762,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             caption.set_visible(dual)
         self.cancel.set_visible(self.busy)
         self.hint.set_visible(not self.busy)
+        self.help_button.set_visible(not self.busy)
         self.replay.set_visible(True)
         self.capture_button.set_label("Change or recapture" if self.frame else "Choose window")
         self.primary.set_label(
@@ -763,7 +799,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             else "Capture the window you want help with, then ask a question."
         )
         self.result_box.set_visible(voice or bool(text))
-        put(self.result, text, end=bool(hist) and mode != "Meeting")
+        # Finishing playback and changing controls should leave the reader
+        # on the same line, including the current keyboard selection.
+        if read(self.result) != text:
+            put(self.result, text, end=bool(hist) and mode != "Meeting")
         self.talk.render()
         meeting_view.highlight(self)
         self.mic.set_name("listening" if self.recording else "record")
@@ -796,6 +835,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.draft.set_editable(not state)
         self.cancel.set_visible(state)
         self.hint.set_visible(not state)
+        self.help_button.set_visible(not state)
         self.update_enabled()
 
     def abort(self):
@@ -889,6 +929,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("Could not save a bookmark. Recording continues.")
 
     def toggle_mic(self):
+        if self.reader.active:
+            self.reader.close()
         if self.mode == "Meeting" and self.meetings.recovery:
             self.info(self.meetings.recovery)
             return
@@ -1180,7 +1222,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         return ""
 
     def read_aloud(self):
-        text = self.selected_text() or self.last_reply() or read(self.draft)
+        text = self.selected_text() or (
+            read(self.reader.current) if self.reader.active else self.last_reply() or read(self.draft)
+        )
         if not text.strip():
             return
 
@@ -1471,6 +1515,17 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         self.run_job("Locating one control on this device…", work, ready)
 
+    def move_marker(self, x, y):
+        if self.busy or not self.frame or self.mode != "Screen" or not policy.allowed("control"):
+            return
+        self.point = bridge.Point("Selected point", x, y, "user")
+        self.refresh()
+        self.info(f"Marker at {x / 10:g}% across, {y / 10:g}% down. Enter opens review.")
+
+    def review_marker(self):
+        if self.mode == "Screen":
+            self.review_point(self.point or bridge.Point("Move the marker", 500, 500))
+
     def review_point(self, point):
         if self.busy or not self.frame or not policy.allowed("control"):
             return
@@ -1501,25 +1556,38 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         def move(new):
             self.point = new
-            title.set_text(f"{frame.target.app}    ·    {new.label}")
+            title.set_text(
+                f"{frame.target.app}    ·    {new.label}    ·    {new.x / 10:g}%, {new.y / 10:g}%"
+            )
             surface.display(frame, new)
             self.preview.display(frame, new)
             apply.set_sensitive(bool(frame.target.owner and new.can_confirm))
             if not frame.target.owner:
                 note.set_text("The window owner could not be verified. This preview is read-only.")
             elif not new.can_confirm:
-                note.set_text("Approximate location. Tap the image to place the point before confirming.")
+                note.set_text(
+                    "Approximate location. Tap the image or move the marker with the arrow keys before confirming."
+                )
             else:
                 note.set_text(
-                    "Check the red circle. Tap the image to move it. Cancel leaves the app untouched."
+                    "Check the red circle. Tap or use arrows to move it. Shift gives finer steps. Escape cancels."
                 )
 
         surface.on_pick = lambda x, y: move(bridge.Point("Selected point", x, y, "user"))
+        surface.keyboard(surface.on_pick)
         move(point)
         dlg.show_all()
+        surface.grab_focus()
         ok = dlg.run() == Gtk.ResponseType.OK
         dlg.destroy()
-        if ok and self.frame is frame and self.point:
+        if (
+            ok
+            and self.frame is frame
+            and self.point
+            and self.point.can_confirm
+            and frame.target.owner
+            and policy.allowed("control")
+        ):
             selected = self.point
 
             def action():
@@ -1614,6 +1682,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         preferences.settings(self)
 
     def keypress(self, _, event):
+        handled = navigation.shortcut(self, event)
+        if handled is not None:
+            return handled
         if event.keyval == Gdk.KEY_Escape and self.busy:
             self.abort()
             return True

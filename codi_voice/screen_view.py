@@ -35,6 +35,7 @@ def choose(w, then=None):
     listing = Gtk.ListBox()
     listing.set_activate_on_single_click(False)
     listing.set_name("recordings")
+    listing.get_accessible().set_name("Windows available to capture")
     scroll.add(listing)
     listing.connect("row-activated", lambda *_: dlg.response(Gtk.ResponseType.OK))
     ok.set_sensitive(False)

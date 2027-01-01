@@ -25,6 +25,16 @@ The desktop check starts a disposable X11 display, tests paste and focus changes
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
+### Keyboard and reading access
+
+```bash
+CODI_TEST_ACCESS=1 CODI_TEST_ATSPI=1 G_DEBUG=fatal-criticals bash tests/check-gui.sh "$out/access"
+```
+
+This test needs AT-SPI 2, its Python GI bindings and XTest. It sends key events to the disposable X11 display and inspects named controls for the test process on its private bus. It checks focus, mode restrictions, keyboard marker adjustment with cancellation, speaker review and replay of the correct source when timestamps match. It also checks Settings save and cancel, text size through 200%, expanded reading, read-aloud source selection, restoring the original window size and every shared prompt. Playback is intercepted to verify the requested text and recording identity. No audio leaves the fixture.
+
+The checks passed at 1280 × 720 and 1920 × 1000 on the development host and at 1920 × 1000 on the Ally. The separate terminal checks cover both accounts at 150% terminal zoom and the focus return shortcut. These tests verify selected accessibility properties and interactions. Independent user testing with actual assistive technologies is still needed.
+
 ### Conversation and audio devices
 
 ```bash

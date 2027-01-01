@@ -7,7 +7,7 @@ import threading
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
-from . import audio, engine, policy
+from . import audio, engine, policy, reading
 from .ui_parts import ICON, add, button, column, label, pad, row, style_button
 
 IDEAS = (
@@ -30,6 +30,8 @@ class Shared(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Codi Voice • Shared")
         self.set_icon_from_file(str(ICON))
         self.get_style_context().add_class("codi")
+        self.get_style_context().add_class("practice")
+        self.appearance = reading.Appearance(self)
         monitor = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(
             0
         )
@@ -67,6 +69,8 @@ class Shared(Gtk.ApplicationWindow):
         add(top, label("Codi Voice", "brand"))
         add(top, label("Shared · On device", "badge"))
         add(top, label(""), True)
+        self.large = add(top, button("Large text", self.reading_style, style="scope", toggle=True))
+        self.contrast = add(top, button("Contrast", self.reading_style, style="scope", toggle=True))
         self.clear_button = add(top, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
         add(top, button("Exit", self.close, "window-close-symbolic", "plain"))
         content = add(main, row(14), True)
@@ -87,6 +91,7 @@ class Shared(Gtk.ApplicationWindow):
         add(header, label("Your words", "title"), True)
         self.clock = add(header, label("", "badge"))
         self.meter = add(page, Gtk.ProgressBar())
+        self.meter.get_accessible().set_name("Microphone level")
         self.scroll = add(page, Gtk.ScrolledWindow(), True)
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.text = label("", "shared-words", wrap=True)
@@ -113,6 +118,11 @@ class Shared(Gtk.ApplicationWindow):
     def status(self, text):
         self.note.set_text(text)
         self.note.get_accessible().set_description(text)
+
+    def reading_style(self):
+        self.appearance.apply(
+            {"reading": "125" if self.large.get_active() else "100", "contrast": self.contrast.get_active()}
+        )
 
     def update(self):
         mic = policy.allowed("microphone")

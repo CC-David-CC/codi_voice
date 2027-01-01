@@ -72,6 +72,7 @@ class Terminal:
         font = Pango.FontDescription.from_string("DejaVu Sans Mono")
         font.set_absolute_size((17 if book.pane.owner.compact else 20) * Pango.SCALE)
         term.set_font(font)
+        term.set_font_scale(min(book.pane.owner.appearance.scale, 1.5))
         add(self.screen, Gtk.Scrollbar.new(Gtk.Orientation.VERTICAL, term.get_vadjustment()))
         self.swipe = touch.Swipe(term, term.get_vadjustment(), lambda *_: term.grab_focus())
         term.connect("child-exited", self.exited)

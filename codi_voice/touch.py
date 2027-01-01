@@ -89,6 +89,11 @@ class Swipe:
             if self.tap:
                 self.tap(*pos)
             return
+        appearance = getattr(self.widget.get_toplevel(), "appearance", None)
+        if (appearance and appearance.reduced) or not self.widget.get_settings().get_property(
+            "gtk-enable-animations"
+        ):
+            return
         if time.monotonic() - self.last < 0.09 and abs(self.velocity) > 200:
             self.last = time.monotonic()
             self.timer = GLib.timeout_add(16, self.glide)

@@ -40,6 +40,7 @@ def choice(body, title, choices, current):
 
 def settings(owner):
     from .health_view import Setup
+    from .settings import SIZES
 
     dlg, body, submit = dialog(
         owner, "Codi Voice settings", "Save settings", width=810, height=510 if owner.compact else 620
@@ -170,6 +171,34 @@ def settings(owner):
                 writing,
                 "Open Dictionary in Dictate to select a word list for Dictate and Chats. Your microphone audio follows your recording settings.",
             )
+    appearance = page("Reading")
+    zoom = choice(appearance, "Text size", SIZES, options["reading"])
+    fields["reading"] = zoom.get_active_id
+    explain(
+        appearance,
+        "Applies to drafts, answers, chats and meeting text. Native terminal zoom stops at 150%. Use Ctrl with plus or minus for a temporary change.",
+    )
+    contrast = add(appearance, Gtk.CheckButton(label="High contrast"))
+    contrast.set_active(options["contrast"])
+    fields["contrast"] = contrast.get_active
+    reduced = add(appearance, Gtk.CheckButton(label="Reduce motion"))
+    reduced.set_active(options["reduce_motion"])
+    fields["reduce_motion"] = reduced.get_active
+    explain(
+        appearance,
+        "Reduce motion stops scrolling when you lift your finger and keeps the waveform still. Recording meters stay live.",
+    )
+    sample = add(appearance, label("Friday’s meeting starts at ten.", "sample-words", wrap=True))
+    sample.set_max_width_chars(32)
+
+    def preview_style(*_):
+        values = {k: fields[k]() for k in ("reading", "contrast", "reduce_motion")}
+        owner.appearance.apply(values)
+
+    for control, event in [(zoom, "changed"), (contrast, "toggled"), (reduced, "toggled")]:
+        control.connect(event, preview_style)
+    prior = owner.appearance.value
+    saved = False
     dlg.show_all()
     routes.refresh()
     try:
@@ -187,12 +216,16 @@ def settings(owner):
             warning = memory.clear() if memory.active and not new["talk_history"] else ""
             memory.active = new["talk_history"]
             owner.options = owner.settings.values
+            owner.appearance.apply(owner.options)
+            saved = True
             owner.speaker.configure(owner.options)
             owner.refresh()
             owner.info(warning or "Saved settings on this device.")
             if hasattr(owner, "push"):
                 owner.push.configure()
     finally:
+        if not saved:
+            owner.appearance.apply(dict(owner.options, reading=prior))
         preview.close()
         routes.closed = True
         dlg.destroy()

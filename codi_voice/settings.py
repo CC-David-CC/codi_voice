@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from . import archive, config, meeting_asr, paths, policy, voices
 
+SIZES = {str(n): f"{n}%" for n in (100, 125, 150, 175, 200)}
 DEFAULTS = {
+    "reading": "100",
+    "contrast": False,
+    "reduce_motion": False,
     "quick": False,
     "partial": True,
     "corrections": True,
@@ -43,6 +47,8 @@ def validate(saved):
             raise ValueError("Invalid settings text.")
         if key == "meeting_engine" and value not in meeting_asr.CHOICES:
             raise ValueError("Unknown transcription model.")
+        if key == "reading" and value not in SIZES:
+            raise ValueError("Unknown reading size.")
         if key == "voice" and value not in voices.PRESETS:
             raise ValueError("Unknown voice.")
         if key == "speed" and value not in voices.SPEEDS:

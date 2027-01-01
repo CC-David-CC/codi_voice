@@ -158,3 +158,22 @@ textview#work-report, textview#work-report text {background:#fffefa;border-radiu
 .compact button#chat-row {padding:6px 10px;}
 textview#review-detail, textview#review-detail text {background:#fffefa; border-radius:14px; font-family:"DejaVu Sans Mono",monospace; font-size:19px;}
 .compact textview#review-detail text {font-size:16px;}
+
+/* Keyboard focus, including dwell and switch input through the desktop. */
+button#quick-help {background:transparent;padding:2px 8px;min-height:29px;}
+button#quick-help label {color:#285c49;font-size:17px;}
+button#quick-help:hover {background:#e1e8df;}
+button:focus, checkbutton:focus, notebook tab:focus, row:focus {
+  outline:3px solid #154c3b; outline-offset:-4px;
+}
+#voice button:focus, #library button:focus, #voice checkbutton:focus, button#risk:focus, button#primary:focus {
+  outline:3px solid #e3fcac; outline-offset:-4px;
+}
+#voice button#record:focus,#voice button#listening:focus,#library #thread.selected:focus,
+#library #servers button:checked:focus, #voice #speaker-count button:focus {outline-color:#123d32;}
+scrolledwindow.editor-panel {border:2px solid transparent; border-radius:16px;}
+scrolledwindow#entry.editor-panel {border:2px solid #c2cec2;}
+scrolledwindow.editor-focus, scrolledwindow#entry.editor-focus {border:2px solid #0b4b37;}
+
+#sample-words {font-size:24px;}
+.compact #sample-words {font-size:20px;}

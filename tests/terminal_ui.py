@@ -17,6 +17,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Vte
 from codi_voice import paths
 from codi_voice.ui_parts import read, setup_styles
 from codi_voice.window import VoiceWindow
+from tests.access_ui import send_keys
 from tests.desktop_check import pump, save_window
 from tests.interaction_ui import drag
 
@@ -96,6 +97,23 @@ def exercise(product, home, requests):
         assert w.get_size().height < Gdk.get_default_root_window().get_height()
         assert book.current.term.get_row_count() >= 12
         assert book.expanded == w.compact and p.keyboard.get_mapped()
+        term = book.current.term
+        w.get_window().focus(Gdk.CURRENT_TIME)
+        term.grab_focus()
+        pump(0.15)
+        assert term.has_focus() and not p.draft.get_mapped()
+        send_keys("ctrl+shift+F6")
+        pump(0.15)
+        assert p.switcher.has_focus(), w.get_focus()
+        w.appearance.zoom(2)
+        pump(0.24)
+        assert term.get_font_scale() == 1.5 and term.get_row_count() >= 7
+        assert w.get_size().height < Gdk.get_default_root_window().get_height()
+        w.appearance.zoom(0)
+        term.grab_focus()
+        pump(0.25)
+        assert term.has_focus()
+        print("Verified terminal focus escape and text zoom", product)
         key = p.view.chat.key
         text = "Check this synthetic session."
         before = len(requests)

@@ -84,12 +84,28 @@ def editor(placeholder="", editable=True, style=""):
 
     overlay = Gtk.Overlay()
     scroll = Gtk.ScrolledWindow()
-    scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroll.get_style_context().add_class("editor-panel")
+    # NEVER propagates the last wrapped line width to the toplevel. A large
+    # reading pane would force the window wider when the sidebar returned.
+    scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.AUTOMATIC)
     scroll.set_min_content_height(80)
     text = Gtk.TextView()
     text.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
     text.set_editable(editable)
     text.set_cursor_visible(editable)
+    text.set_accepts_tab(False)
+
+    def focus(*_):
+        active = text.has_focus()
+        style = scroll.get_style_context()
+        if active:
+            style.add_class("editor-focus")
+        else:
+            style.remove_class("editor-focus")
+        if not editable:
+            text.set_cursor_visible(active)
+
+    text.connect("notify::has-focus", focus)
     text.set_pixels_below_lines(4)
     text.set_left_margin(15)
     text.set_right_margin(15)
@@ -112,7 +128,8 @@ def editor(placeholder="", editable=True, style=""):
     overlay.add_overlay(note)
     overlay.set_overlay_pass_through(note, True)
     text.get_buffer().connect("changed", lambda buf: note.set_visible(buf.get_char_count() == 0))
-    text.get_accessible().set_description(placeholder or "Text")
+    text.get_accessible().set_name(placeholder or ("Draft" if editable else "Read-only text"))
+    text.get_accessible().set_description(placeholder or "Tab moves to the next control.")
     return overlay, text, note
 
 
@@ -135,9 +152,39 @@ class Preview(Gtk.DrawingArea):
         self.set_name("preview")
         self.frame = self.point = None
         self.on_pick = None
+        self.on_adjust = self.on_review = None
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("draw", self.paint)
         self.connect("button-press-event", self.pick)
+        self.connect("key-press-event", self.key)
+
+    def keyboard(self, adjust, review=None):
+        self.set_can_focus(True)
+        self.on_adjust, self.on_review = adjust, review
+        self.get_accessible().set_name("Window preview" if review else "Review marker position")
+        self.get_accessible().set_description(
+            "Move the marker with the arrow keys. Hold Shift for smaller steps. "
+            + ("Press Enter to open review." if review else "Tab to review the actions. Escape cancels.")
+        )
+
+    def key(self, _, event):
+        if not self.frame or not self.on_adjust:
+            return False
+        key = event.keyval
+        modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
+        if self.on_review and not modifiers and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+            self.on_review()
+            return True
+        delta = {Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1), Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0)}
+        if key not in delta or modifiers not in (0, Gdk.ModifierType.SHIFT_MASK):
+            return False
+        step = 1 if modifiers else 25
+        x, y = (self.point.x, self.point.y) if self.point else (500, 500)
+        dx, dy = delta[key]
+        a, b = (max(0, min(1000, v + step * d)) for v, d in ((x, dx), (y, dy)))
+        if (a, b) != (x, y):
+            self.on_adjust(a, b)
+        return True
 
     def display(self, frame, point):
         self.frame, self.point = frame, point
@@ -160,6 +207,14 @@ class Preview(Gtk.DrawingArea):
         Gdk.cairo_set_source_pixbuf(ctx, self.frame.pixbuf, 0, 0)
         ctx.paint()
         ctx.restore()
+        if self.has_focus():
+            ctx.save()
+            for color, width in [((1, 1, 1), 7), ((0, 0.18, 0.43), 3)]:
+                ctx.set_source_rgb(*color)
+                ctx.set_line_width(width)
+                ctx.rectangle(4, 4, self.get_allocated_width() - 8, self.get_allocated_height() - 8)
+                ctx.stroke()
+            ctx.restore()
         if self.point:
             px = x + self.point.x * iw / 1000
             py = y + self.point.y * ih / 1000

@@ -141,6 +141,9 @@ class SpeakerNames:
     def edit(self, offset=None):
         if self.owner.mode != "Meeting" or self.owner.busy or self.owner.closing:
             return False
+        if self.owner.reader.active:
+            self.owner.info("Restore the workspace to edit a speaker.")
+            return False
         original = read(self.view)
         group = speakers.people(original)
         match = speakers.HEADER.match(original, offset) if offset is not None else None

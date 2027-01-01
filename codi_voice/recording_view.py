@@ -185,6 +185,7 @@ def recordings(owner):
     scroller.set_min_content_height(140)
     listing = Gtk.ListBox()
     listing.set_name("recordings")
+    listing.get_accessible().set_name("Saved recordings")
     listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
     scroller.add(listing)
     player = add(body, Player())

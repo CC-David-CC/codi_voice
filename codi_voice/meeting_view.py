@@ -33,9 +33,10 @@ def attach_evidence(w):
 
 
 def highlight(w):
+    buf = w.result.get_buffer()
+    buf.remove_tag(w.evidence_tag, *buf.get_bounds())
     if w.mode != "Meeting" or not w.notes:
         return
-    buf = w.result.get_buffer()
     for item in w.meetings.evidence:
         if item["uid"] and 0 <= item["start"] < item["end"] <= buf.get_char_count():
             buf.apply_tag(

@@ -10,6 +10,7 @@ The [README](../README.md) describes the current release. A checked box below me
 - [x] Supply administrator profiles, provider and host controls, fixed recording retention and categorical local events with offline tests.
 - [x] Build offline, inventory dependencies, verify a signed manifest and exercise version activation and rollback in a [disposable managed installation](managed-build.md).
 - [x] Diagnose missing local components, damaged settings and recording space without collecting account or meeting details. Offer a reviewed support file with no automatic upload.
+- [x] Support keyboard navigation, adjustable reading size, high contrast, reduced motion and a dedicated reading view. Verify focus, accessible names and source playback on compact and large displays.
 - [ ] Qualify the installation on independent target images, review the supply chain and complete independent security and accessibility review with OS-level enforcement. See [deployment limits](deployment.md).
 
 ## P0 · Trustworthy recording
