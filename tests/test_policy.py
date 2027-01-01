@@ -20,6 +20,72 @@ def make(**fields):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_changed_policy_stays_closed_if_reinstated(self):
+        cfg = policy.parse(make(providers=["Codex"], allow=["microphone"], audit=True))
+        with (
+            patch.object(policy, "_watch", None),
+            patch.object(policy, "current", cfg),
+            patch.object(policy, "load", return_value=cfg) as load,
+            patch.object(policy.syslog, "syslog") as sink,
+        ):
+            policy.observe(cfg)
+            policy.require("microphone")
+            wire = Mock()
+            session = bridge.Session(wire, "Codex", threading.Event())
+            session.send({"id": 1})
+            wire.send.assert_called_once()
+            wire.reset_mock()
+            load.return_value = policy.Policy()
+            with self.assertRaisesRegex(PermissionError, "policy changed"):
+                session.send({"id": 2})
+            wire.send.assert_not_called()
+            load.return_value = cfg
+            self.assertFalse(policy.fresh(force=True))
+            self.assertFalse(policy.allowed("microphone"))
+            with self.assertRaises(PermissionError):
+                policy.require_provider("Codex")
+            with self.assertRaises(PermissionError):
+                audio.new_recording("Meeting")
+            with self.assertRaises(PermissionError):
+                servers.ssh("studio", "info")
+            sink.assert_called_once()
+            self.assertEqual(
+                sink.call_args.args[1], "codi-voice profile=managed event=policy_changed category=app"
+            )
+
+    def test_change_or_read_error_blocks_each_session(self):
+        launch = policy.parse(make(allow=["microphone"], recording_days=1))
+        for new in [
+            policy.Policy(),
+            policy.parse(make(allow=["microphone"], recording_days=7)),
+            policy.Invalid("missing"),
+            PermissionError("unavailable"),
+        ]:
+            with (
+                self.subTest(new=new),
+                patch.object(policy, "_watch", None),
+                patch.object(policy, "load", side_effect=[launch, new]),
+            ):
+                policy.observe(launch)
+                self.assertTrue(policy.fresh(force=True))
+                self.assertFalse(policy.fresh(force=True))
+                self.assertFalse(policy.fresh())
+
+    def test_policy_monitor_in_personal_and_temporary_sessions(self):
+        for temporary in (False, True):
+            with (
+                self.subTest(temporary=temporary),
+                patch.object(policy, "_watch", None),
+                patch.object(policy, "current", policy.current),
+                patch.object(policy, "load", return_value=policy.Policy()) as load,
+            ):
+                launch = policy.initialize(shared=temporary)
+                policy.observe(launch)
+                self.assertEqual(policy.current.shared, temporary)
+                self.assertTrue(policy.fresh(force=True))
+                load.return_value = policy.parse(make(profile="shared", allow=["microphone"]))
+                self.assertFalse(policy.fresh(force=True))
+
     def test_default_and_narrowing(self):
         standard = policy.Policy()
         self.assertTrue(standard.permits_host("demo"))

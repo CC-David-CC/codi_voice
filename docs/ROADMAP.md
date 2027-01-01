@@ -9,6 +9,7 @@ The [README](../README.md) describes the current release. A checked box below me
 - [x] Offer an isolated app window for short shared speech practice without archived takes or agent tools.
 - [x] Prevent simultaneous personal and Shared windows on one login. Provide local stories, word play and riddles with optional speech.
 - [x] Supply administrator profiles, provider and host controls, fixed recording retention and categorical local events with offline tests.
+- [x] Stop a running session on a detected policy change. Recheck assistant sends, local device use and the installed launcher with a replacement policy.
 - [x] Build offline, inventory dependencies, verify a signed manifest and exercise version activation and rollback in a [disposable managed installation](managed-build.md).
 - [x] Diagnose missing local components, damaged settings and recording space without collecting account or meeting details. Offer a reviewed support file with no automatic upload.
 - [x] Support keyboard navigation, adjustable reading size, high contrast, reduced motion and a dedicated reading view. Verify focus, accessible names and source playback on compact and large displays.

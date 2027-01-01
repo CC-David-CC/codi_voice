@@ -184,6 +184,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_POLICY_CHANGE"):
+        from tests import policy_ui
+
+        policy_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for deployment changes")
+        return
     if os.getenv("CODI_TEST_LENGTH"):
         w = VoiceWindow(a)
         activate(w)

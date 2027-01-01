@@ -104,7 +104,7 @@ def gui():
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, GLib, Gtk
 
-    from . import session_gate, ui_parts
+    from . import policy_view, session_gate, ui_parts
 
     shared = policy.current.shared
     problem = session_gate.guard(shared)
@@ -132,6 +132,10 @@ def gui():
             )
             self.window = None
             self.starting = False
+            self.guard = None
+
+        def watch(self):
+            self.guard = policy_view.Watch(self.window)
 
         def do_startup(self):
             Gtk.Application.do_startup(self)
@@ -139,6 +143,11 @@ def gui():
 
         def do_command_line(self, invocation):
             args = invocation.get_arguments()[1:]
+            if not policy.fresh(force=True):
+                if self.guard:
+                    self.guard.present()
+                invocation.printerr_literal(policy.CHANGED + "\n")
+                return 2
             if self.window is None:
                 if "--stop" in args:
                     return 0
@@ -170,6 +179,7 @@ def gui():
                     return 0
                 if not self.window:
                     self.window = Shared(self)
+                    self.watch()
                 self.window.present()
                 return 0
             if "--stop" in args:
@@ -198,6 +208,7 @@ def gui():
                     pass
             if not self.window:
                 self.window = VoiceWindow(self, previous)
+                self.watch()
             elif previous:
                 self.window.original = previous
             w = self.window
@@ -267,7 +278,7 @@ def main():
                 result = policy.parse(cfg.read(policy.MAX_POLICY + 1))
             print(json.dumps(result.summary(), indent=2))
             return 0
-        policy.initialize(opts.shared)
+        system = policy.initialize(opts.shared)
     except policy.Invalid as exc:
         print(f"Codi Voice policy error. {exc}", file=sys.stderr)
         return 2
@@ -319,6 +330,7 @@ def main():
             return 2
         try:
             paths.prepare()
+            policy.observe(system)
             return doctor(True)
         except OSError, RuntimeError:
             print("Could not check the assistants. Check setup and local storage.", file=sys.stderr)
@@ -327,6 +339,7 @@ def main():
             os.close(fd)
     if opts.doctor:
         return doctor()
+    policy.observe(system)
     return gui()
 
 

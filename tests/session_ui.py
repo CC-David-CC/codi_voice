@@ -13,6 +13,7 @@ from tests.access_ui import send_keys
 
 SHARED = "Codi Voice • Shared"
 PERSONAL = "Codi Voice"
+CHANGED = "Codi Voice • Restart required"
 APP = [sys.executable, "-m", "codi_voice"]
 
 
@@ -40,9 +41,9 @@ def check(pump):
     env = dict(os.environ, PULSE_SERVER=f"unix:{paths.RUN.parent}/no-device", G_DEBUG="fatal-criticals")
     jobs = []
 
-    def spawn(*flags):
+    def spawn(*flags, app=APP):
         child = subprocess.Popen(
-            [*APP, *flags],
+            [*app, *flags],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -74,7 +75,7 @@ def check(pump):
     def close(child, code=0):
         # Bring only a verified child to the foreground on this private display.
         name, xid = clients()[child.pid]
-        assert name in (SHARED, PERSONAL, session_gate.BUSY)
+        assert name in (SHARED, PERSONAL, session_gate.BUSY, CHANGED)
         g = Gdk.Display.get_default()
         from gi.repository import GdkX11
 
@@ -112,6 +113,37 @@ def check(pump):
         assert not list(paths.RECORDINGS.iterdir())
         close(desk)
         print("Personal first. Shared refused, same-mode relay worked, exit released the login.")
+
+        # Redirect only our scratch child processes. The production launcher
+        # has no alternate path for the system policy.
+        test_app = [
+            sys.executable,
+            "-c",
+            """
+import os, sys
+from pathlib import Path
+from codi_voice import __main__, policy
+read = policy.load
+policy.load = lambda: read(Path.home() / 'desk-policy/policy.json', owner=os.getuid())
+sys.exit(__main__.main())
+""",
+        ]
+        config = paths.HOME / "desk-policy" / "policy.json"
+        config.parent.mkdir(mode=0o700)
+        old = '{"version": 1, "profile": "managed"}'
+        config.write_text(old)
+        desk = spawn("--notes", app=test_app)
+        assert shown(desk) == ["Codi Voice • Managed"]
+        done(spawn("--notes", app=test_app))
+        config.write_text('{"version": 1, "profile": "managed", "allow": ["microphone"]}')
+        done(spawn("--notes", app=test_app), 2)
+        pump(0.15)
+        assert shown(desk) == [CHANGED]
+        config.write_text(old)
+        done(spawn("--notes", app=test_app), 2)
+        assert shown(desk) == [CHANGED]
+        close(desk)
+        print("Changed policy blocked a second launcher, even after restoring the original permissions.")
         for turn in range(4):
             a, b = spawn("--shared"), spawn("--notes")
             names = shown(a, b)

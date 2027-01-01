@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import health, paths, policy
+from . import health, paths, policy, policy_view
 from .ui_parts import add, button, column, editor, label, pad, put, row
 
 LABELS = {
@@ -189,7 +189,7 @@ class Setup:
         choice.set_current_name("Codi setup.json")
         choice.set_do_overwrite_confirmation(True)
         try:
-            if choice.run() != Gtk.ResponseType.ACCEPT or not choice.get_filename():
+            if not policy_view.choose(choice) or not choice.get_filename():
                 return
             save(self.report, Path(choice.get_filename()))
             self.message.set_text("Saved on this device.")

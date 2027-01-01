@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from gi.repository import Gtk, Pango
 
-from . import bridge, policy, servers
+from . import bridge, policy, policy_view, servers
 from .terminal_view import background, later
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row
 from .workspace import Scope, directory
@@ -208,7 +208,7 @@ def locations(p):
             chooser = Gtk.FileChooserNative.new(
                 "Select a project folder", dlg, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel"
             )
-            if chooser.run() == Gtk.ResponseType.ACCEPT:
+            if policy_view.choose(chooser):
                 value = str(Path(chooser.get_filename()).resolve())
             else:
                 value = ""

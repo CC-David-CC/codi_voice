@@ -14,7 +14,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from . import paths, wave_io
+from . import paths, policy, wave_io
 from .engine import check
 
 MAGIC = b"CODI-BACKUP\x00\x01"
@@ -164,6 +164,7 @@ def create(path, secret, stop, produce, progress):
             check(stop)
             if not os.path.samestat(os.fstat(fd), os.lstat(scratch)):
                 raise RuntimeError("The backup location changed. Choose another folder.")
+            policy.require_current()
             publish(scratch, path)
             published = True
         try:

@@ -34,6 +34,7 @@ PLAYBACK = "Computer"
 
 def new_recording(mode, days=0):
     """Reserve a private directory even for stopped, silent and unsent takes."""
+    policy.require_current()
     if policy.current.shared:
         raise PermissionError("Shared mode does not use the audio archive.")
     days = policy.current.retention(days)
@@ -389,6 +390,9 @@ def capture(
         tails = dict.fromkeys(devices, b"")
         while True:
             if guard.expired():
+                if not policy.fresh():
+                    journal["end"] = "session"
+                    raise Cancelled()
                 journal["end"] = "sleep" if meeting else "session"
                 if not meeting:
                     raise Cancelled()

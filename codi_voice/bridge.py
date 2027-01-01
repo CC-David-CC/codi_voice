@@ -135,6 +135,7 @@ class Session:
             scope.validate_local()
 
     def send(self, obj):
+        policy.require_provider(self.product)
         self.ws.send(json.dumps(obj))
 
     def receive(self, deadline):

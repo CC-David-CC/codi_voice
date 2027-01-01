@@ -144,9 +144,17 @@ The keyboard fixture holds F8 for 1.1 seconds to check that repeat does not retr
 
 Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace. It mounts a disposable home and a scratch `/etc`, maps the fixture owner to the namespace's root user and exercises the actual launcher. It checks the [four examples](deployment.md), rejects invalid installations and verifies that denied startup actions leave the test home untouched. It never changes the host policy.
 
+Run `CODI_TEST_POLICY_CHANGE=1 GTK_USE_PORTAL=0 bash tests/check-gui.sh "$out/changes"` for changes to a policy in a disposable home. A native export dialog must close without creating the file and the active meeting edit must reopen. Unsafe permissions on the file end Shared and clear the text. A repaired policy cannot reactivate that session. The separate launch test exercises a second command delivered to the existing process over the session bus.
+
+The Ally's `--presence` test also replaced the allowed audio capabilities with an empty list during a live two-track virtual take. With GTK events intentionally withheld, both capture streams disappeared and both WAVs reopened 0.30 seconds after the change in one run. The app required a restart after processing resumed. This is a measured test result with simulated devices.
+
 On the Ally, the Shared window cleared previous text on focus loss, cancellation, the next idea and timeout. The fixture uses an accelerated idle timer. The audio fixture uses a private virtual microphone with a synthesized phrase, the installed recognizer and an anonymous audio file. The archive directory was unchanged. The desktop tests also exercised denied screen, paste, click, import, export, account and agent actions in managed mode. They do not test an OS kiosk, an actual child, physical input devices or enterprise identity infrastructure.
 
 ### Offline releases and rollback
+
+The terminal fixture changed the active policy with a real embedded client on an isolated network. Both installed runtimes, in each provider configuration, closed the terminal and its private listening socket. The fixture separately exercised ordinary new and resumed threads, reviewed updates and command and file-change requests.
+
+The packaged 0.23.0 run verified all 2,091 signed-manifest entries in the test namespace and checked a 59-component CycloneDX inventory. The test removed the active policy during Shared and changed it during a managed meeting session. Both original windows became hidden. The restart notice appeared in each case. The fixture checked the offline inference engines and rollback with independent user state.
 
 Run `bash tests/check-managed.sh` on the Ubuntu 26.04 x86-64-v3 target with GnuPG, Bubblewrap and private user namespaces. It refuses to run as host root. It generates a temporary test key inside an isolated filesystem, stages inert files, checks signature and digest mismatches, rejects modified content, links, a writable keyring, a conflicting launcher, invalid policy and a mismatched validator. It switches between versions and rechecks an earlier one. No test key or signed copy is retained.
 

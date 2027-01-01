@@ -26,6 +26,7 @@ from . import (
     partial,
     paths,
     policy,
+    policy_view,
     preferences,
     presence,
     projects,
@@ -885,7 +886,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             threading.Thread(target=self.backend.interrupt, daemon=True).start()
 
     def run_job(self, status, work, success, *, remote=None, on_error=None, committed=False, discard=None):
-        if self.busy:
+        if self.busy or self.closing or not policy.fresh():
             return
         self.job_id += 1
         job_id = self.job_id
@@ -1297,7 +1298,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         filt.set_name("16-bit WAV audio")
         filt.add_pattern("*.[wW][aA][vV]")
         dialog_.add_filter(filt)
-        chosen = dialog_.run() == Gtk.ResponseType.ACCEPT
+        chosen = policy_view.choose(dialog_)
         name = dialog_.get_filename()
         dialog_.destroy()
         if chosen and name:
@@ -1336,13 +1337,14 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         choice.set_current_name("Codi " + self.mode + time.strftime(" %Y-%m-%d %H%M") + ".txt")
         choice.set_do_overwrite_confirmation(True)
-        accepted = choice.run() == Gtk.ResponseType.ACCEPT
+        accepted = policy_view.choose(choice)
         filename = choice.get_filename()
         choice.destroy()
         if accepted and filename:
             memo = self.meetings.memo if self.mode == "Meeting" else ""
             content = "\n\n".join(v for v in (memo, read(self.result), read(self.draft)) if v)
             try:
+                policy.require("files")
                 paths.write_private(Path(filename), content.rstrip() + "\n")
                 policy.audit("export", self.mode)
                 self.info("Saved a local text file.")
@@ -1777,6 +1779,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         return False
 
     def leave(self, *_):
+        if self.closing:
+            return False
         if self.busy and not confirm(
             self,
             "Stop and close?",
@@ -1786,11 +1790,21 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return True
         if not self.meetings.flush():
             return True
+        self.shutdown()
+        return False
+
+    def shutdown(self):
+        """Stop sessions once, including on a mandatory policy restart."""
+        if self.closing:
+            return not self.meetings.dirty
         self.closing = True
+        self.pending_capture = False
         self.push.close()
-        self.meetings.close()
-        self.chat.close()
+        if self.input_check:
+            self.input_check.cancel()
         self.stop.set()
         self.finish.set()
+        self.chat.close()
+        saved = self.meetings.close()
         self.backend.close()
-        return False
+        return saved

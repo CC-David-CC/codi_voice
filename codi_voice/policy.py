@@ -1,6 +1,6 @@
 """Deployment controls for Codi Voice. OS isolation is the administrator's job.
 
-Read one root-owned policy at launch. There is no user-selectable override.
+Pin the trusted launch policy and stop on a change. There is no user-selectable override.
 --shared only narrows capabilities. Bad configuration stops the application
 before personal data, D-Bus dispatch, a sound device or an assistant is opened.
 """
@@ -11,6 +11,8 @@ import os
 import stat
 import sys
 import syslog
+import threading
+import time
 from pathlib import Path
 
 from .policy_schema import MAX_POLICY, PROVIDERS, Invalid, Policy, parse, valid_host
@@ -28,9 +30,14 @@ __all__ = [
     "initialize",
     "load",
     "audit",
+    "observe",
+    "fresh",
+    "require_current",
 ]
 
 SYSTEM = Path("/etc/codi-voice/policy.json")
+CHANGED = "The administrator policy changed or became unavailable. Close and reopen Codi Voice."
+RECHECK = 0.35
 
 
 def load(file=SYSTEM, *, owner=0):
@@ -58,7 +65,13 @@ def load(file=SYSTEM, *, owner=0):
         if info.st_size > MAX_POLICY:
             raise Invalid("Policy exceeds the 16 KiB limit.")
         raw = os.read(leaf, MAX_POLICY + 1)
-        if len(raw) != info.st_size or os.fstat(leaf).st_mtime_ns != info.st_mtime_ns:
+        if (
+            len(raw) != info.st_size
+            or os.fstat(leaf).st_ctime_ns != info.st_ctime_ns
+            or os.fstat(directory).st_ctime_ns != parent.st_ctime_ns
+            or not os.path.samestat(parent, file.parent.lstat())
+            or not os.path.samestat(info, file.lstat())
+        ):
             raise Invalid("The policy changed during startup. Reopen the app.")
         return parse(raw)
     except OSError as exc:
@@ -71,6 +84,7 @@ def load(file=SYSTEM, *, owner=0):
 
 
 current = Policy()
+_watch = None
 
 
 def initialize(shared=False):
@@ -79,18 +93,70 @@ def initialize(shared=False):
     if getattr(sys, "_codi_release", None) and system.profile == "personal":
         raise Invalid("The managed application requires an administrator policy.")
     current = system.temporary() if shared else system
+    return system
+
+
+class _Watch:
+    """All threads share a single irreversible stop for this process."""
+
+    def __init__(self, expected):
+        self.expected = expected
+        self.next_check = 0
+        self.stale = False
+        self.lock = threading.Lock()
+
+    def check(self, force):
+        if self.stale:
+            return False
+        if not force and time.clock_gettime(time.CLOCK_BOOTTIME) < self.next_check:
+            return not self.stale
+        with self.lock:
+            if self.stale:
+                return False
+            now = time.clock_gettime(time.CLOCK_BOOTTIME)
+            if force or now >= self.next_check:
+                try:
+                    same = load() == self.expected
+                except Invalid, OSError:
+                    same = False
+                if not same:
+                    self.stale = True
+                    audit("policy_changed")
+                self.next_check = now + RECHECK
+            return not self.stale
+
+
+def observe(system):
+    """Keep the launch policy through shutdown, including non-daemon workers."""
+    global _watch
+    if _watch is None:
+        _watch = _Watch(system)
+    elif system != _watch.expected:
+        raise PermissionError(CHANGED)
+
+
+def fresh(*, force=False):
+    watcher = _watch
+    return watcher is None or watcher.check(force)
+
+
+def require_current():
+    if not fresh(force=True):
+        raise PermissionError(CHANGED)
 
 
 def allowed(feature):
-    return feature in current.allow
+    return feature in current.allow and fresh()
 
 
 def require(feature):
+    require_current()
     if not allowed(feature):
         raise PermissionError("This feature is disabled by the Codi Voice policy.")
 
 
 def require_provider(product):
+    require_current()
     if product not in current.providers:
         raise PermissionError("This assistant is disabled by the Codi Voice policy.")
 
@@ -102,6 +168,7 @@ def audit(event, subject=""):
     if event not in {
         "app_open",
         "app_close",
+        "policy_changed",
         "capture_start",
         "capture_stop",
         "capture_failed",

@@ -165,3 +165,6 @@ def check(app, pump, activate):
             pad.close()
             pump()
         assert not presence.away()
+        from tests import policy_ui
+
+        policy_ui.while_recording(app, pump, activate, until)

@@ -9,7 +9,7 @@ import time
 
 from gi.repository import GLib
 
-from . import archive, audio, engine, evidence, projects
+from . import archive, audio, engine, evidence, policy, projects
 from .ui_parts import put, read
 
 
@@ -234,7 +234,7 @@ class Meetings:
 
     def next_job(self):
         w = self.owner
-        if self.retry or w.closing or self.checking or not self.store:
+        if self.retry or w.closing or self.checking or not self.store or not policy.fresh():
             return False
         try:
             for job, state in list(self.states.items()):
@@ -367,7 +367,7 @@ class Meetings:
         return False
 
     def close(self):
-        self.flush()
+        saved = self.flush()
         self.check_stop.set()
         self.on_checked = None
         if self.checking:
@@ -377,3 +377,4 @@ class Meetings:
             self.token.set()
         elif self.store and not self.owner.busy and not self.worker.is_alive():
             self.store.release()
+        return saved

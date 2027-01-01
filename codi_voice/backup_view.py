@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import Gtk, Pango
 
-from . import archive, policy, sealed
+from . import archive, policy, policy_view, sealed
 from . import project_backup as backup
 from .ui_parts import add, button, dialog, label, row
 
@@ -66,7 +66,7 @@ def choose(w, saving):
     if saving:
         chooser.set_current_name(time.strftime("Meeting-%Y-%m-%d-%H%M%S.codi"))
     try:
-        if chooser.run() != Gtk.ResponseType.ACCEPT:
+        if not policy_view.choose(chooser):
             return None
         selected = chooser.get_filename()
     finally:

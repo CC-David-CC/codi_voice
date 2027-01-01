@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import time
 
+from . import policy
+
 SCREEN_SAVERS = (
     ("org.xfce.ScreenSaver", "/org/xfce/ScreenSaver"),
     ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
@@ -60,7 +62,7 @@ current = Session()
 
 
 def away():
-    return bool(current.blocks)
+    return bool(current.blocks) or not policy.fresh()
 
 
 class Guard:
@@ -76,7 +78,12 @@ class Guard:
         return current.suspension if self.meeting else current.absence
 
     def expired(self):
-        return self.denied or self.generation() != self.start or sleep_time() - self.slept > GAP
+        return (
+            self.denied
+            or not policy.fresh()
+            or self.generation() != self.start
+            or sleep_time() - self.slept > GAP
+        )
 
 
 class Playback:

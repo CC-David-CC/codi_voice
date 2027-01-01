@@ -24,7 +24,7 @@ class Cancelled(Exception):
 
 
 def check(stop):
-    if stop.is_set():
+    if stop.is_set() or not policy.fresh():
         raise Cancelled()
 
 

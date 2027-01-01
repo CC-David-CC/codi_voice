@@ -44,8 +44,16 @@ Use the examples as starting points. Install the policy separately. The [managed
    ```
 
 2. Have an administrator review the JSON and deploy it through the organization's configuration tooling. Use a root-owned directory with mode 0755 and a file with mode 0644. Never place secrets in the file. Stage changes on the same filesystem, validate them and use atomic replacement. Keep the last approved configuration for rollback.
-3. Close **both** Codi windows and verify the old processes have exited. Restart after a policy change. Running sessions retain their original configuration. Compare `--policy` with the approved settings. To roll back, restore the previous valid policy and restart. Removing the entire policy directory disables the managed package and widens access for a personal installation.
+3. Plan updates between sessions. Ask users to finish recordings and native terminals, save work, close Codi and restart it after deployment. Compare `--policy` with the approved settings. To roll back, restore the previous valid policy and restart. Removing the entire policy directory disables the managed package and widens access on the next launch of a personal installation.
 4. Validate with a clean OS account. Launch the permitted actions, try each denied action from the menu, command line and keyboard, verify the output device and check the recording policy. The [test matrix](validation.md) describes the isolated fixtures.
+
+### If a policy changes during use
+
+Codi compares the trusted system policy with the configuration it read at launch. It checks in the desktop loop, during capture and before operations such as opening a microphone, connecting to an assistant, sending a request or finishing a file selection. A new system policy on a personal installation also counts as a change. Simply reordering JSON fields or the capability list keeps the same effective rules.
+
+When Codi detects different settings, a missing policy or unsafe permissions, it hides the old session, cancels open requests, stops local capture and closes its terminal clients and connections. Shared clears the current turn. The personal app tries to save the active meeting transcript. It asks the user to close Codi. Reinstating the old policy cannot unlock that process. Reopen and check **Recordings** for interrupted takes. Changes still being made in an open dialog and unsaved drafts can be lost. If audit was enabled at launch, a `policy_changed` event reports the stop without including the file contents.
+
+These checks are periodic. A short change between checks can be missed and an action already in flight may finish. The application cannot revoke data that has left the device or guarantee an external job has stopped. Use independently administered device and server controls where immediate revocation is required.
 
 ### Version 1 fields
 

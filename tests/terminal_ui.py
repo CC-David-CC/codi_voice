@@ -6,6 +6,7 @@ import os
 import time
 from functools import cache
 from pathlib import Path
+from unittest.mock import patch
 
 import gi
 
@@ -14,7 +15,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte
 
-from codi_voice import paths
+from codi_voice import paths, policy, policy_view
 from codi_voice.ui_parts import read, setup_styles
 from codi_voice.window import VoiceWindow
 from tests.access_ui import send_keys
@@ -164,6 +165,27 @@ def exercise(product, home, requests):
         from tests import review_ui
 
         review_ui.run(w, output, wait, response)
+        links = [session.link for session in book.active]
+        assert links and any(link.listen.exists() and not link.closed for link in links)
+        with (
+            patch.object(policy, "_watch", None),
+            patch.object(policy, "load", return_value=policy.current) as load,
+        ):
+            policy.observe(policy.current)
+            watch = policy_view.Watch(w)
+            load.return_value = policy.current.temporary()
+            wait(
+                lambda: (
+                    watch.notice
+                    and watch.notice.get_visible()
+                    and all(link.closed and not link.listen.exists() for link in links)
+                )
+            )
+            assert w.closing and not book.active and not w.get_visible() and not p.connections
+            assert not policy.allowed("terminal")
+            watch.notice.close()
+            print("Verified", product, "policy change closed the terminal and its private sockets")
     finally:
-        w.close()
+        if not w.closing:
+            w.close()
         pump(0.4)

@@ -260,6 +260,10 @@ class TerminalLink:
                                 "thread/name/updated",
                             ):
                                 self.notify(self, "changed", packet.get("params", {}).get("threadId"))
+                    if to_server:
+                        policy.require("terminal")
+                    elif not policy.fresh():
+                        return
                     dest.send(data)
             except ConnectionClosed, OSError:
                 pass

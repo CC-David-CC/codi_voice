@@ -193,7 +193,7 @@ Codi can recover interrupted WAVs it marked during recording. It never restarts 
 
 ## Install on Ubuntu
 
-For a fleet or an offline evaluation, see [Build and verify a managed installation](docs/managed-build.md). It uses a reviewed system policy, an administrator-owned release, a component inventory and an operator-signed manifest. The personal setup below keeps the app under your account and installs no system policy.
+For a fleet or an offline evaluation, see [Build and verify a managed installation](docs/managed-build.md). It uses a reviewed system policy, an administrator-owned release, a component inventory and an operator-signed manifest. The personal setup below keeps the app under your account and installs no system policy. If an administrator changes permissions, Codi stops the current session and asks you to restart. See [what happens to an open recording or terminal](docs/deployment.md#if-a-policy-changes-during-use).
 
 Tested with 64-bit Ubuntu 26.04, system Python 3.14, Xfce on X11, PipeWire with PulseAudio compatibility and AMD Vulkan. Allow about 10 GB of free space for downloads and compilation. The tested installation occupies about 4.1 GiB plus caches and recordings. A working Vulkan loader is needed even when selecting CPU inference.
 

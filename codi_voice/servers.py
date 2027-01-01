@@ -21,6 +21,7 @@ from .workspace import Scope, directory
 
 
 def ssh(alias, *arguments, forward=None):
+    policy.require_current()
     if not policy.valid_host(alias):
         raise ValueError("Enter an SSH host name, configured alias or user@host.")
     if not policy.current.permits_host(alias):

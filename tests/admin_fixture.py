@@ -144,6 +144,7 @@ def desktop(admin):
                 G_DEBUG="fatal-criticals",
             )
             for flag, profile in (("--shared", "Shared"), ("--notes", "Managed")):
+                old = admin.POLICY.read_bytes()
                 with subprocess.Popen([admin.BIN, flag], env=env, stderr=subprocess.PIPE, text=True) as app:
                     try:
                         title = "Codi Voice • " + profile
@@ -158,11 +159,32 @@ def desktop(admin):
                             raise AssertionError(f"Window did not appear for {profile}")
                         if app.poll() is not None:
                             raise AssertionError((profile, app.stderr.read()[-750:]))
+                        if flag == "--shared":
+                            admin.POLICY.unlink()
+                        else:
+                            replacement = admin.POLICY.with_name("next.json")
+                            shutil.copyfile("/fixtures/shared.json", replacement)
+                            replacement.chmod(0o644)
+                            replacement.replace(admin.POLICY)
+                        for _ in range(90):
+                            tree = run("xwininfo", "-display", ":87", "-root", "-tree")
+                            if "Codi Voice • Restart required" in tree:
+                                break
+                            time.sleep(0.05)
+                        else:
+                            raise AssertionError(f"{profile} kept using its old policy")
+                        for line in tree.splitlines():
+                            if title in line:
+                                mapping = run("xwininfo", "-display", ":87", "-id", line.split()[0])
+                                assert "IsUnMapped" in mapping
                     finally:
                         app.terminate()
                         _, errors = app.communicate(timeout=5)
+                        admin.POLICY.write_bytes(old)
+                        admin.POLICY.chmod(0o644)
                         assert "Traceback" not in errors and "CRITICAL" not in errors, errors[-700:]
             print("Verified Shared and Managed GTK windows through the installed launcher.", flush=True)
+            print("Verified removal and replacement of a running installation's policy.", flush=True)
         finally:
             display.terminate()
 
