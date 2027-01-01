@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from codi_voice import audio, bridge, engine, markers, paths, speakers
+from codi_voice import audio, bridge, engine, evidence, markers, paths, projects, speakers
 
 
 def main():
@@ -86,7 +86,9 @@ def main():
                     else:
                         raise AssertionError("playback ignored cancellation")
                     print("Playback seek, duration and cancellation passed on virtual audio.")
-                    notes = model.minutes(text, stop)
+                    links = projects.link_text(text, tracks)
+                    notes, references = evidence.generate(model, text, links, stop)
+                    assert references and all(evidence.clip(r["uid"], links) for r in references)
                     print("Notes", notes[:360], flush=True)
                     assert "friday" in notes.lower() and "blue" in notes.lower()
                 else:

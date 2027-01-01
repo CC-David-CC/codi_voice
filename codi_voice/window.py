@@ -9,8 +9,21 @@ from pathlib import Path
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
-from . import archive, audio, bridge, desktop, engine, markers, paths, preferences, speakers
+from . import (
+    audio,
+    bridge,
+    desktop,
+    engine,
+    evidence,
+    markers,
+    meeting_view,
+    paths,
+    preferences,
+    projects,
+    speakers,
+)
 from .chat_view import ChatView
+from .meeting_work import Meetings
 from .recording_view import recordings
 from .speaker_view import SpeakerNames
 from .transcript_find import TranscriptFind
@@ -95,13 +108,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.speaker.device = self.options["output"]
         self.capture_state = audio.Controls()
         self._build()
+        self.meetings = Meetings(self)
+        meeting_view.attach_evidence(self)
         self.connect("delete-event", self.leave)
         self.connect("key-press-event", self.keypress)
         self.connect("notify::is-active", self.focus_changed)
         self.get_child().show_all()
         self.choose("Dictate", initial=True)
         self.show()
-        if archive.maintain():
+        if self.meetings.recovered:
             self.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
 
     def _build(self):
@@ -217,6 +232,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         header.add_named(bar, "title")
         self.heading = add(bar, label("", "title"), True)
         self.heading.set_ellipsize(Pango.EllipsizeMode.END)
+        self.projects_button = add(
+            bar, button("Projects", lambda: meeting_view.library(self), "folder-symbolic", "plain")
+        )
         self.find_button = add(
             bar, button("Find", lambda: self.finder.open(), "edit-find-symbolic", "plain")
         )
@@ -244,6 +262,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
         foot = add(body, row(6))
         self.status = add(foot, label("", "status"), True)
         self.status.set_ellipsize(Pango.EllipsizeMode.END)
+        self.work_button = add(
+            foot, button("Pause job", lambda: self.meetings.toggle(), "document-open-recent-symbolic")
+        )
+        self.work_button.set_no_show_all(True)
         self.cancel = add(foot, button("Stop", self.abort, "process-stop-symbolic", "risk"))
         self.hint = add(foot, label("F8  Microphone     Esc  Stop", "privacy"))
         self.tabs_busy = [
@@ -257,6 +279,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.system_audio,
             self.labels,
             self.names_button,
+            self.projects_button,
             self.finder,
             self.hands,
             self.capture_button,
@@ -316,6 +339,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.point = None
             self.pin_button.set_label("Mark control")
             self.preview.display(self.frame, None)
+        if self.mode == "Meeting":
+            if self.meetings.loading:
+                return
+            self.meetings.change()
         if self.mode == "Meeting" and self.notes:
             self.notes = ""
             self.refresh()
@@ -349,7 +376,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.external.set_sensitive(not self.busy and (self.frame is not None or can_review))
         self.replay.set_sensitive(not self.busy and bool(filled or result))
         self.save_button.set_sensitive(not self.busy and bool(filled or result))
-        self.erase.set_sensitive(not self.busy and bool(filled or result or self.frame))
+        self.erase.set_sensitive(
+            not self.busy
+            and bool(filled or result or self.frame or self.mode == "Meeting" and self.meetings.key)
+        )
         can_submit = filled or (self.mode == "Screen" and self.frame is not None)
         if self.mode == "Dictate":
             can_submit = filled and bool(self.original and self.original.owner)
@@ -370,7 +400,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         self.drafts[self.mode] = read(self.draft)
         if self.mode == "Meeting":
-            self.names.saved = self.names.snapshot()
+            if not self.meetings.flush():
+                self._choosing = False
+                self.choose(self.mode)
+                return
             self.names.restore([])
         self.finder.close()
         if self.mode == "Chats":
@@ -382,7 +415,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.mode = mode
         put(self.draft, self.drafts[mode])
         if mode == "Meeting":
-            self.names.restore(self.names.saved)
+            self.meetings.load(self.meetings.key)
         self._choosing = False
         self.hands.set_active(False)
         self.system_audio.set_active(False)
@@ -416,6 +449,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
         _, title, hint, sub = MODES[mode]
         voice = mode in ("Screen", "Talk")
         self.heading.set_text(title)
+        self.heading.set_tooltip_text(None)
+        self.projects_button.set_visible(mode == "Meeting")
+        if mode == "Meeting":
+            self.meetings.title()
+        style_button(
+            self.erase,
+            "New" if mode == "Meeting" else "Clear",
+            "list-add-symbolic" if mode == "Meeting" else "edit-clear-symbolic",
+        )
         computer = self.system_audio.get_active()
         if mode == "Meeting" and computer:
             sub = "The mic and all computer sounds go to separate files. Count only room voices."
@@ -485,6 +527,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         self.result_box.set_visible(voice or bool(text))
         put(self.result, text, end=bool(hist) and mode != "Meeting")
+        meeting_view.highlight(self)
         self.mic.set_name("listening" if self.recording else "record")
         action = {
             "Dictate": "Start dictation",
@@ -632,7 +675,14 @@ class VoiceWindow(Gtk.ApplicationWindow):
         meeting = self.mode == "Meeting"
         mode = self.mode
         system = meeting and self.system_audio.get_active()
-        speaker_settings = self.speaker_options()
+        meeting_job = None
+        if meeting:
+            try:
+                meeting_location = audio.new_recording(mode, self.options["meeting_days"])
+                meeting_job = self.meetings.attach(meeting_location, recording=True)
+            except OSError, ValueError, RuntimeError:
+                self.info("Could not reserve a meeting folder. Check your storage.")
+                return
         auto = self.mode == "Talk" and self.hands.get_active()
         self.finish = threading.Event()
         self.capture_state = state = audio.Controls()
@@ -695,8 +745,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
             devices = audio.inputs(system, self.options["microphone"], self.options["output"])
             try:
-                location = audio.new_recording(
-                    mode, self.options["meeting_days" if meeting else "other_days"]
+                location = (
+                    meeting_location if meeting else audio.new_recording(mode, self.options["other_days"])
                 )
                 tracks = audio.capture(
                     location,
@@ -713,24 +763,29 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 raise RuntimeError(
                     "Recording interrupted. Check free space, audio devices and Recordings."
                 ) from exc
+            if meeting:
+                return tracks
             GLib.idle_add(transcribing)
             text = audio.recognize(
                 tracks,
                 stop,
                 progress,
-                meeting=meeting,
                 quick=self.options["quick"],
                 cpu=self.options["cpu"],
-                **speaker_settings,
             )
             return text, tracks
 
         def done(result):
-            self.received(*result)
+            if meeting:
+                self.meetings.captured(meeting_job, True)
+            else:
+                self.received(*result)
             if warnings:
                 self.info(warnings[0])
 
         def failed(message):
+            if meeting:
+                self.meetings.captured(meeting_job, False)
             if meeting and not warnings and message == "Stopped.":
                 self.info("Stopped. Open Recordings to play or transcribe saved audio.")
             else:
@@ -768,17 +823,22 @@ class VoiceWindow(Gtk.ApplicationWindow):
             if self.mode == "Dictate":
                 self.paste_back()
             elif self.mode == "Meeting":
+                self.meetings.flush()
                 text = read(self.draft)
+                links = self.names.snapshot()
 
                 def done(answer):
-                    self.notes = clean_reply(answer)
+                    self.notes, self.meetings.evidence = answer
                     self.refresh()
-                    self.info("Review generated notes against the transcript before sharing.")
+                    if self.meetings.flush("Generated notes"):
+                        self.info(
+                            "Tap an underlined item to hear its source. Review categories and wording."
+                        )
 
                 self.run_job(
-                    "Making notes locally…",
-                    lambda stop, progress: self.backend.minutes(
-                        text, stop, cpu=self.options["cpu"], progress=progress
+                    "Indexing this meeting locally…",
+                    lambda stop, progress: evidence.generate(
+                        self.backend, text, links, stop, cpu=self.options["cpu"], progress=progress
                     ),
                     done,
                 )
@@ -827,23 +887,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
         name = dialog_.get_filename()
         dialog_.destroy()
         if chosen and name:
-            self.transcribe_tracks({"Recording": Path(name)})
+            self.run_job(
+                "Saving a private copy in Recordings…",
+                lambda stop, _: projects.import_audio(Path(name), self.options["meeting_days"], stop),
+                self.transcribe_tracks,
+            )
 
     def transcribe_tracks(self, tracks):
-        speaker_settings = self.speaker_options()
-        self.run_job(
-            "Transcribing the recording…",
-            lambda s, cb: audio.recognize(
-                tracks,
-                s,
-                cb,
-                meeting=True,
-                quick=self.options["quick"],
-                cpu=self.options["cpu"],
-                **speaker_settings,
-            ),
-            lambda text: self.received(text, tracks),
-        )
+        if self.mode == "Meeting" and tracks:
+            self.meetings.attach(next(iter(tracks.values())).parent)
 
     def copy(self):
         text = self.last_reply() or read(self.draft)
@@ -863,7 +915,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         filename = choice.get_filename()
         choice.destroy()
         if accepted and filename:
-            content = "\n\n".join(v for v in (read(self.result), read(self.draft)) if v)
+            memo = self.meetings.memo if self.mode == "Meeting" else ""
+            content = "\n\n".join(v for v in (memo, read(self.result), read(self.draft)) if v)
             try:
                 paths.write_private(Path(filename), content.rstrip() + "\n")
                 self.info("Saved a local text file.")
@@ -871,15 +924,14 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("That location isn’t writable.")
 
     def clear(self):
+        if self.mode == "Meeting":
+            self.meetings.new()
+            return
         self.finder.close()
         self.hands.set_active(False)
         put(self.draft, "")
         self.drafts[self.mode] = ""
         self.dialogue[self.mode].clear()
-        if self.mode == "Meeting":
-            self.notes = ""
-            self.names.restore([])
-            self.names.saved = []
         self.frame = self.point = None
         self.refresh()
         self.info("Cleared this workspace. Audio is still in Recordings.")
@@ -1152,7 +1204,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             "Stop and close",
         ):
             return True
+        if not self.meetings.flush():
+            return True
         self.closing = True
+        self.meetings.close()
         self.chat.cancel_watch()
         self.stop.set()
         self.finish.set()

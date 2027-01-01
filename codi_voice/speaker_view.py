@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import uuid
-from pathlib import Path
-
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-from . import audio, speakers
+from . import audio, projects, speakers
 from .ui_parts import add, column, dialog, label, put, read, row
 
 
@@ -18,7 +15,6 @@ class SpeakerNames:
         self.pending = None
         self.sources = {}
         self.marks = {}
-        self.saved = []
         buf = self.view.get_buffer()
         self.tag = buf.create_tag(
             "speaker-link", foreground="#126049", weight=Pango.Weight.BOLD, underline=Pango.Underline.SINGLE
@@ -67,17 +63,7 @@ class SpeakerNames:
         offset = buf.get_char_count()
         buf.insert(buf.get_end_iter(), text)
         if entries is None:
-            entries = [
-                {
-                    "id": uuid.uuid4().hex,
-                    "source": m["source"],
-                    "time": m["time"],
-                    "path": str(tracks[m["source"]]),
-                    "offset": m.start(),
-                }
-                for m in speakers.TIMED.finditer(text)
-                if m["source"] in tracks
-            ]
+            entries = projects.link_text(text, tracks)
         for item in entries:
             self.bind(dict(item, offset=offset + item["offset"]))
         buf.place_cursor(buf.get_end_iter())
@@ -94,7 +80,10 @@ class SpeakerNames:
         item = self.sources.get(uid)
         if not item or self.owner.busy or self.owner.closing or self.owner.mode != "Meeting":
             return False
-        source, when, path = item["source"], item["time"], Path(item["path"])
+        source, when, path = item["source"], item["time"], projects.resolve_link(item)
+        if not path:
+            self.owner.info("The original audio is no longer in Recordings.")
+            return False
         offset = speakers.seconds(when)
         self.owner.run_job(
             f"Playing eight seconds from {source} at {when}.",
@@ -267,7 +256,7 @@ class SpeakerNames:
                     where = buf.get_iter_at_line(line)
                     buf.place_cursor(where)
                     self.view.scroll_to_mark(buf.get_insert(), 0.05, True, 0, 0.4)
-                    self.owner.info("Speaker labels updated. Make notes to include the changes.")
+                    self.owner.info("Speaker labels updated. Check names and note categories.")
                 break
         finally:
             dlg.destroy()

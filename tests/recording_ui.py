@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import wave
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from gi.repository import Gdk, GLib, Gtk
 
-from codi_voice import audio, paths, speakers
+from codi_voice import audio, bridge, desktop, engine, paths, projects, speakers
 from codi_voice.recording_view import Player
 from codi_voice.ui_parts import read
 
@@ -146,8 +147,10 @@ def check(w, output, pump, save_window):
         return False
 
     played = []
+    files = []
 
     def listen(path, start, stop, progress, seconds=None, device=""):
+        files.append(path)
         played.append((path.name, start, seconds))
         if seconds is None:
             stop.wait(2)
@@ -173,7 +176,9 @@ def check(w, output, pump, save_window):
         pump()
         assert played[-1] == ("Microphone.wav", 1, 8)
         duplicate = "[00:01 · Speaker 1 · Microphone] Another clip."
-        w.received(duplicate, {audio.MIC: paths.CACHE / "other.wav"})
+        extra = audio.new_recording("Meeting")
+        write(extra, audio.MIC)
+        w.received(duplicate, {audio.MIC: extra / "Microphone.wav"})
         w.choose("Talk")
         w.choose("Meeting")
         pump()
@@ -181,18 +186,144 @@ def check(w, output, pump, save_window):
         assert second != identity
         w.names.preview(second)
         pump()
-        assert played[-1] == ("other.wav", 1, 8)
+        assert files[-1] == extra / "Microphone.wav" and played[-1] == ("Microphone.wav", 1, 8)
         w.names.preview(identity)
         pump()
         assert played[-1] == ("Microphone.wav", 1, 8)
+        assert files[-1] == folder / "Microphone.wav"
         buf = w.draft.get_buffer()
         buf.delete(buf.get_start_iter(), buf.get_iter_at_offset(read(w.draft).index(duplicate)))
         assert w.names.bindings() == {0: second}
+        w.clear()
+        w.received(
+            "[00:01 · David (Speaker 1) · Microphone] I will bring the cameras on Friday.\n\n[00:02 · Morgan (Speaker 2) · Microphone] We agreed to use the studio.",
+            {audio.MIC: folder / "Microphone.wav"},
+        )
+        w.meetings.flush()
+        key = w.meetings.key
+        w.meetings.store.rename(key, "Studio plans")
+        with patch.object(
+            w.backend,
+            "complete",
+            return_value='{"items":[{"line":1,"category":"Action items"},{"line":2,"category":"Decisions"}]}',
+        ):
+            w.primary_action()
+            pump()
+        assert len(w.meetings.evidence) == 2
+        old = w.meetings.evidence[-1]["uid"]
+        w.meetings.memo = "Book a larger space for the next rehearsal."
+        w.meetings.flush()
+        w.clear()
+        assert not w.notes
+        w.meetings.load(key)
+        pump()
+        assert w.meetings.evidence[-1]["uid"] == old and "Friday" in read(w.result)
+        assert "larger" in w.meetings.memo
+        w.speaker_count.set_active(0)
+        w.info("Tap an underlined item to hear its source. Review categories and wording.")
+        pump(0.1)
+        save_window(w, output / "Meeting-evidence.png")
+        item = w.meetings.evidence[-1]
+        pos = w.result.get_buffer().get_iter_at_offset(item["start"] + 1)
+        assert pos.has_tag(w.evidence_tag)
+        w.result.scroll_to_iter(pos, 0.1, True, 0, 0.4)
+        pump()
+        rect = w.result.get_iter_location(pos)
+        x, y = w.result.buffer_to_window_coords(
+            Gtk.TextWindowType.TEXT, rect.x + 1, rect.y + rect.height // 2
+        )
+        _, ox, oy = w.result.get_window(Gtk.TextWindowType.TEXT).get_origin()
+        frame = desktop.capture()
+        left, top, width, height = frame.target.bounds
+        click = bridge.Point(
+            "Audio evidence",
+            round((ox + x - left) * 1000 / width),
+            round((oy + y - top) * 1000 / height),
+            "user",
+        )
+        count = len(played)
+        desktop.reviewed_click(frame, click)
+        pump()
+        assert len(played) == count + 1 and files[-1] == folder / "Microphone.wav"
+        assert played[-1][1] == 0
+        assert len(w.meetings.store.history(key)) >= 3
+        print("Reopened meeting and played the action item's supporting clip")
+
+        def fix_category(dlg, page):
+            try:
+                save_window(dlg, output / "Review.png")
+                _, scroll, controls = page.get_children()
+                table = scroll.get_child()
+                table.get_selection().select_path(0)
+                select, apply = controls.get_children()
+                select.set_active(0)
+                apply.clicked()
+            finally:
+                dlg.response(Gtk.ResponseType.OK)
+            return False
+
+        def check_library():
+            for dlg in Gtk.Window.list_toplevels():
+                if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "Meeting projects":
+                    pages = next(
+                        c for c in dlg.get_content_area().get_children() if isinstance(c, Gtk.Notebook)
+                    )
+                    assert pages.get_n_pages() == 5
+                    save_window(dlg, output / "Projects.png")
+                    pages.set_current_page(2)
+                    GLib.timeout_add(180, fix_category, dlg, pages.get_nth_page(2))
+                    assert dlg.get_size().height < Gdk.get_default_root_window().get_height()
+                    return False
+            return True
+
+        GLib.timeout_add(260, check_library)
+        w.projects_button.clicked()
+        doc = projects.Store().read(key)
+        assert "Key points" in doc["notes"] and "Action items" not in doc["notes"]
+        assert doc["evidence"][0]["uid"] == old
+        buf.insert(buf.get_iter_at_offset(read(w.draft).index("cameras")), "new ")
+        w.meetings.flush()
+        assert "new cameras" in w.notes and w.meetings.evidence[0]["uid"] == old
+        test_background(w, folder, pump, key)
     w.speaker_count.set_active(0)
     w.clear()
     assert not w.names.sources
-    assert len(list(paths.RECORDINGS.iterdir())) == 5
+    assert len(list(paths.RECORDINGS.iterdir())) == 6
     print("Recordings browser and two-track transcription passed")
+
+
+def test_background(w, folder, pump, key):
+    permit = threading.Event()
+
+    def process(tracks, token, progress, **kwargs):
+        progress("Testing in background")
+        if not permit.wait(3) or token.is_set():
+            raise engine.Cancelled()
+        return "[00:00 · Speaker 1 · Microphone] Background phrase."
+
+    with patch.object(audio, "recognize", side_effect=process):
+        w.meetings.attach(folder)
+        pump(0.10)
+        assert not w.busy and w.work_button.get_label() == "Pause job"
+        w.work_button.clicked()
+        permit.set()
+        pump()
+        assert w.work_button.get_label() == "Resume meeting"
+        permit.clear()
+        w.work_button.clicked()
+        buf = w.draft.get_buffer()
+        buf.insert(buf.get_end_iter(), " Another correction.")
+        w.choose("Dictate")
+        draft = read(w.draft)
+        permit.set()
+        pump()
+        assert w.mode == "Dictate" and read(w.draft) == draft and w.meetings.job is None
+        w.choose("Meeting")
+        pump()
+        assert "Another correction." in read(w.draft)
+        assert read(w.draft).count("Background phrase.") == 1
+        assert "new cameras" in w.notes and projects.Store().active() == key
+    print("Reviewed categories, concurrent edits and paused background transcription passed")
 
 
 def long_transcript(w, pump):

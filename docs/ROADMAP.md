@@ -12,7 +12,7 @@ A meeting is useful even if the transcription fails. Keep both sources playable 
 - [x] Record in-person meetings on the room microphone. For online and hybrid meetings, optionally capture computer output in a separate WAV.
 - [x] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
 - [x] Add pause, resume, persistent bookmarks and remaining time based on storage.
-- [ ] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
+- [x] Restore interrupted recordings automatically. Resume background transcription from completed work without restarting the microphone.
 - [x] Add retention and deletion controls. Preserve existing files when the policy changes. Explain that local WAVs are unencrypted.
 
 ## P1 · Meeting projects and evidence
@@ -21,8 +21,8 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 - [x] Separate speakers locally, edit names, reassign one line and replay a timestamp.
 - [x] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
-- [ ] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
-- [ ] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
+- [x] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
+- [x] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
 - [ ] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
 
 ## P2 · Dictation

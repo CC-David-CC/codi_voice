@@ -25,6 +25,12 @@ The desktop check starts a disposable X11 display, tests paste and focus changes
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
+### Meeting projects
+
+The desktop fixture reopens a saved meeting and uses a real pointer event to select the action item about bringing cameras on Friday. It checks the playback request against the expected source file and range using a playback spy. It also selects a new category in Review, edits the linked line, pauses and resumes a worker, switches to Dictate and verifies the other draft and concurrent meeting edits survive. The audio fixture separately uses the installed Qwen model for extractive notes and verifies each selection has a valid source link.
+
+Storage tests reopen the private database, replay a checkpoint after interruption, reject duplicate completion and refuse changed or missing audio. A restored revision keeps its original utterance IDs. Interrupted recording recovery never opens a new audio stream. The model's category choices need human review. It marked an already answered question as open in one synthetic conversation.
+
 ## Assistant bridge
 
 With bubblewrap and a compatible native app-server binary, run the loopback checks once per installed runtime.

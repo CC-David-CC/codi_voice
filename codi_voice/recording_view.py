@@ -232,6 +232,13 @@ def recordings(owner):
         item = listing.get_selected_row()
         if item is None:
             return
+        if any(
+            j["folder"] == item.directory.name and j["state"] in ("queued", "running", "recording")
+            for j in owner.meetings.store.jobs()
+        ):
+            problem.set_text("Pause the transcription before removing this recording.")
+            problem.show()
+            return
         player.stop()
         if not confirm(
             dlg,

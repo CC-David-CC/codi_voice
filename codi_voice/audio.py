@@ -403,7 +403,14 @@ def recognize(
     first_speaker=1,
     speaker_count=0,
     nemotron=True,
+    checkpoint=None,
 ):
+    def stage(key, fn, *args, **kwargs):
+        check(stop)
+        if checkpoint:
+            return checkpoint.cached(key, lambda: fn(*args, **kwargs))
+        return fn(*args, **kwargs)
+
     lines = []
     labeled = meeting and label_speakers
     if labeled and (not isinstance(speaker_count, int) or not 0 <= speaker_count <= MAX_SPEAKERS):
@@ -428,7 +435,9 @@ def recognize(
                     turns[label] = [(0, duration, 0)]
                     continue
                 progress(f"Finding speakers · {label}")
-                turns[label] = diarize.detect(
+                turns[label] = stage(
+                    f"v1:turns:{label}",
+                    diarize.detect,
                     source,
                     stop,
                     lambda pct, src=label: progress(f"Finding speakers · {src} · {pct}%"),
@@ -448,12 +457,20 @@ def recognize(
                 out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                 out.writeframes(raw)
             if labeled:
-                segments = transcribe(clip, stop, cpu=cpu, quick=quick, timed=True)
+                segments = stage(
+                    f"v1:timed:{label}:{at}:{len(raw)}",
+                    transcribe,
+                    clip,
+                    stop,
+                    cpu=cpu,
+                    quick=quick,
+                    timed=True,
+                )
                 end = at + len(raw) / (2 * RATE)
                 nearby = [span for span in turns[label] if span[1] > at and span[0] < end]
                 lines.extend(speakers.align(segments, nearby, at, label))
                 continue
-            text = transcribe(clip, stop, cpu=cpu, quick=quick)
+            text = stage(f"v1:text:{label}:{at}:{len(raw)}", transcribe, clip, stop, cpu=cpu, quick=quick)
             if text:
                 lines.append(speakers.Line(at, label, None, text) if meeting else text)
     if not lines:

@@ -10,8 +10,16 @@ cd "$(dirname "$0")/.."
 export CODI_PYTHON=${CODI_PYTHON:-${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice/venv/bin/python}
 test -x "$CODI_PYTHON"
 tmp=$(mktemp -d /tmp/codi-x11.XXXXXXXX)
-trap 'rm -rf -- "$tmp"' EXIT
-export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" GDK_BACKEND=x11
+cleanup() {
+    # A desktop portal can still be unmounting its temporary document view.
+    for attempt in {1..20}; do
+        if rm -rf --one-file-system -- "$tmp" 2>/dev/null; then return; fi
+        sleep 0.1
+    done
+    rm -rf --one-file-system -- "$tmp"
+}
+trap cleanup EXIT
+export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" GDK_BACKEND=x11 GIO_USE_VFS=local
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 unset DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME WAYLAND_DISPLAY
 xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run-session -- bash -eu -c '
