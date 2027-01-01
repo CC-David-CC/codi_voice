@@ -107,6 +107,17 @@ def check(w, output, pump, save):
             assert dialog.board and dialog.board.live
             assert len(dialog.rows.get_children()) == 3
             assert dialog.dlg.get_size().width <= Gdk.get_default_root_window().get_width()
+            with (
+                patch.object(w.settings.document, "repair", True),
+                patch.object(work_view.audio, "inputs") as inputs,
+                patch.object(dialog, "run") as run,
+            ):
+                assert dialog.dlg.is_active()
+                dialog.mic.clicked()
+                assert "Settings" in dialog.status.get_text()
+                inputs.assert_not_called()
+                run.assert_not_called()
+                assert not dialog.busy
             if os.getenv("CODI_TEST_VOICE_ROOT") and os.getenv("CODI_TEST_WORK"):
                 voice(dialog, Path(os.environ["CODI_TEST_VOICE_ROOT"]), pump)
             ask("Which projects are waiting on me?")

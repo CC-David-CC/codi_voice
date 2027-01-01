@@ -545,6 +545,9 @@ class Work:
             return
         if self.busy or not self.dlg.is_active() or not policy.allowed("microphone"):
             return
+        if self.owner.settings.warning:
+            self.info(self.owner.settings.warning)
+            return
         self.finish = finish = threading.Event()
         opts = self.owner.options.copy()
         hint = self.owner.words.prompt() if policy.allowed("dictionary") else ""
