@@ -146,6 +146,34 @@ def put(widget, text, *, end=False):
     widget.scroll_to_mark(buf.get_insert(), 0, True, 0, 1 if end else 0)
 
 
+class MicrophoneKey:
+    """F8 toggles once. Ignore repeated presses and paired X11 repeat events."""
+
+    def __init__(self, window):
+        self.down = False
+        self.released = 0
+        window.connect("key-release-event", self.release)
+        window.connect("focus-out-event", self.reset)
+
+    def reset(self, *_):
+        self.down = False
+        self.released = 0
+        return False
+
+    def release(self, _, event):
+        if event.keyval == Gdk.KEY_F8:
+            self.down = False
+            self.released = event.time
+        return False
+
+    def first(self, event):
+        if event.state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        repeat = self.down or bool(self.released and self.released == event.time)
+        self.down = True
+        return not repeat
+
+
 class Preview(Gtk.DrawingArea):
     def __init__(self):
         super().__init__()

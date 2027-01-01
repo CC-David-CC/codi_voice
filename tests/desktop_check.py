@@ -163,6 +163,12 @@ def main():
     ):
         parser.error("Use an isolated X11 display.")
     args.output.mkdir(exist_ok=True)
+    if os.getenv("CODI_TEST_SESSIONS"):
+        from tests import session_ui
+
+        session_ui.check(pump)
+        print("Desktop smoke passed for session separation")
+        return
     paths.prepare()
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)

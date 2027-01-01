@@ -25,6 +25,8 @@ The desktop check starts a disposable X11 display, tests paste and focus changes
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
+For the separate label check run `"$app/venv/bin/python" -m tests.screen_labels`. The Ally centered all 16 synthetic labels at two font sizes with light, dark, inverted and outlined controls. Duplicate, mixed-color duplicate, partial and missing labels all needed manual placement. A desktop run found that an outline could hide a focused button from the local OCR engine. Codi now checks extra masks that remove long lines and consider contrasting text. If detections disagree, the coordinates remain unconfirmed. The model and the click reviewer still use the original captured image. OCR can miss a second label or confuse text with a button. Always verify the selected point yourself.
+
 ### Keyboard and reading access
 
 ```bash
@@ -116,6 +118,10 @@ Run `codi-voice --support` without a desktop. It returns JSON and exits with 0 w
 Unit tests use sentinel text in place of device names, paths and messages. They check the report schema and deny subprocesses and sockets. The storage desktop test exercises damaged preferences, blocked recording, confirmation, a byte-for-byte recovery copy, a failed startup dialog, the report preview, export and cancellation. The Work dialog separately checks the damaged settings gate before opening its microphone. With reviewed settings, its virtual input test checks a spoken question and the resulting saved Chats take. The managed test denies export without the files capability. Shared sessions cannot create a report. The check reads saved preferences and filesystem metadata, excludes the contents of the archive, project database and message history, and leaves the data directories untouched.
 
 ## Shared and managed profiles
+
+Run `CODI_TEST_SESSIONS=1 G_DEBUG=fatal-criticals bash tests/check-gui.sh "$out/logins"`. This launches separate processes on one disposable desktop. Shared first prevents dictation, Chats and the assistant probe from opening personal data. Personal first blocks Shared. A second invocation in the same mode reaches the existing window. On the Ally and the development machine, four simultaneous starts per run admitted one mode each. Exit and forced termination released the session lock. A simulated earlier client on the session bus also blocked Shared.
+
+The keyboard fixture holds F8 for 1.1 seconds to check that repeat does not retrigger the microphone. It cycles through eight story prompts, twelve sets of words and twelve riddles with answers in large text, checks that the window and speaking targets stay in place and verifies that switching activities removes the last person's words. The separate desktop test also exercises the riddle controls with the microphone disabled.
 
 Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace. It mounts a disposable home and a scratch `/etc`, maps the fixture owner to the namespace's root user and exercises the actual launcher. It checks the [four examples](deployment.md), rejects invalid installations and verifies that denied startup actions leave the test home untouched. It never changes the host policy.
 

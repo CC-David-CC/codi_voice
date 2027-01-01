@@ -8,7 +8,7 @@ import threading
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from . import audio, engine, policy, reading
-from .ui_parts import ICON, add, button, column, label, pad, row, style_button
+from .ui_parts import ICON, MicrophoneKey, add, button, column, label, pad, row, style_button
 
 IDEAS = (
     "A tiny robot found a door in a tree. What happened next?",
@@ -21,6 +21,37 @@ IDEAS = (
     "Tell a story using three words. Cloud, pancake and bicycle.",
 )
 CLEAR_AFTER = 60
+
+TRIOS = (
+    "Lantern, turtle, backpack",
+    "Blue, trumpet, jellybean",
+    "Donut, skateboard, cloud",
+    "Mittens, desert, rocket",
+    "Kitten, museum, whisper",
+    "Lighthouse, banana, snow",
+    "Rainbow, boots, dinosaur",
+    "Castle, toast, hiccups",
+    "Peacock, pencil, river",
+    "Cookie, comet, drum",
+    "Moon, puppet, bicycle",
+    "Octopus, paint, trumpet",
+)
+
+RIDDLES = (
+    ("I look like you and copy every move. What am I?", "Your reflection in a mirror."),
+    ("I have hands but no fingers. I help you tell time.", "A clock with hands."),
+    ("I get smaller as I help you fix pencil marks.", "An eraser."),
+    ("My pages are full of roads, but no cars can drive on them.", "An atlas or a book of maps."),
+    ("I make a rainbow when sun shines through my raindrops.", "A rain shower."),
+    ("I can grow tall without leaves. A warm day makes me melt.", "A snowman."),
+    ("I have a face and lots of numbers. Roll me in a game.", "A die."),
+    ("I carry my house and leave a shiny trail.", "A snail."),
+    ("You put me on your feet. I have a tongue but cannot talk.", "A shoe."),
+    ("I have black and white keys. Press them to make music.", "A piano."),
+    ("Turn me upside down and sand starts counting the time.", "An hourglass."),
+    ("I land on your nose in winter. I have six sides.", "A snowflake."),
+)
+ACTIVITIES = ("Stories", "Three words", "Riddles")
 
 
 class Shared(Gtk.ApplicationWindow):
@@ -36,18 +67,23 @@ class Shared(Gtk.ApplicationWindow):
             0
         )
         area = monitor.get_workarea()
-        if area.width < 1250 or area.height < 840:
+        self.compact = area.width < 1250 or area.height < 840
+        if self.compact:
             self.get_style_context().add_class("compact")
         self.set_default_size(min(1100, area.width - 48), min(705, area.height - 122))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.speaker = engine.Speaker()
         self.idea = 0
+        self.game = 0
+        self.revealed = False
+        self.updating = False
         self.operation = ""
         self.token = None
         self.timer = None
         self.closing = False
         self.finish = threading.Event()
         self.build()
+        self.mic_key = MicrophoneKey(self)
         self.connect("notify::is-active", self.focus)
         self.connect("key-press-event", self.key)
         self.connect("destroy", self.closed)
@@ -60,7 +96,7 @@ class Shared(Gtk.ApplicationWindow):
         )
 
     def build(self):
-        main = pad(column(14), 19)
+        main = pad(column(8 if self.compact else 14), 14 if self.compact else 19)
         self.add(main)
         top = add(main, row(12))
         add(
@@ -73,11 +109,19 @@ class Shared(Gtk.ApplicationWindow):
         self.contrast = add(top, button("Contrast", self.reading_style, style="scope", toggle=True))
         self.clear_button = add(top, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
         add(top, button("Exit", self.close, "window-close-symbolic", "plain"))
+        choices = add(main, row(5))
+        choices.set_name("tabs")
+        choices.set_homogeneous(True)
+        self.choices = [
+            add(choices, button(name, lambda n=n: self.activity(n), style="scope", toggle=True), True)
+            for n, name in enumerate(ACTIVITIES)
+        ]
         content = add(main, row(14), True)
-        stage = add(content, column(0))
+        content.set_homogeneous(True)
+        stage = add(content, column(0), True)
         stage.set_size_request(310, -1)
         stage.set_name("voice")
-        left = add(stage, pad(column(16), 21), True)
+        left = add(stage, pad(column(10 if self.compact else 16), 16 if self.compact else 21), True)
         self.kind = add(left, label("STORY STARTER", "kicker", align=0.5))
         self.prompt = add(left, label(IDEAS[0], "time", wrap=True, align=0.5), True)
         self.prompt.set_max_width_chars(19)
@@ -108,6 +152,7 @@ class Shared(Gtk.ApplicationWindow):
         self.hint = add(page, label("", "meta", wrap=True))
         self.hint.set_max_width_chars(45)
         controls = add(page, row())
+        self.reveal = add(controls, button("Show answer", self.answer, "dialog-question-symbolic"))
         self.say = add(
             controls, button("Hear idea", self.read, "audio-volume-high-symbolic", "primary"), True
         )
@@ -129,6 +174,21 @@ class Shared(Gtk.ApplicationWindow):
         heard = bool(self.text.get_text())
         busy = bool(self.operation)
         listening = self.operation == "record"
+        self.updating = True
+        try:
+            for index, choice in enumerate(self.choices):
+                choice.set_active(index == self.game)
+                choice.set_sensitive(not busy)
+        finally:
+            self.updating = False
+        self.reveal.set_visible(self.game == 2)
+        self.reveal.set_sensitive(not busy)
+        self.reveal.set_label("Show clue" if self.revealed else "Show answer")
+        self.kind.set_text(
+            ("STORY STARTER", "USE ALL THREE", "ONE ANSWER" if self.revealed else "WHAT AM I?")[self.game]
+        )
+        self.prompt.set_text(self.question())
+        self.other.set_label(("Next idea", "New words", "Next riddle")[self.game])
         self.other.set_sensitive(not busy)
         self.listen.set_visible(mic)
         self.listen.set_sensitive((not busy or listening) and not self.finish.is_set())
@@ -147,16 +207,26 @@ class Shared(Gtk.ApplicationWindow):
             if listening
             else "Finding the words…"
             if self.operation == "transcribe"
-            else "Tell a story of your own or take turns with a friend."
+            else (
+                "Tell a story of your own or take turns with a friend.",
+                "Can you fit all three words into one silly sentence?",
+                "Did you think of another answer?"
+                if self.revealed
+                else "Think of an answer, then check your guess.",
+            )[self.game]
         )
         self.clock.set_visible(listening)
         self.say.set_sensitive(not busy)
-        self.say.set_label("Read my words" if heard else "Hear idea")
+        self.say.set_label(
+            "Read my words"
+            if heard and not self.revealed
+            else ("Hear idea", "Hear words", "Hear answer" if self.revealed else "Hear clue")[self.game]
+        )
         self.clear_button.set_sensitive(heard or busy)
         self.hint.set_text(
             "This clears in a minute or when you leave. Tap Clear before passing the device."
             if heard
-            else "Ask your friends first. Tap Speak, tell a short story and tap Finish. No recording goes into your library."
+            else "Ask your friends first. Tap Speak, talk and tap Finish. No recording goes into your library."
             if mic
             else "Take turns reading an idea with a friend. Tap Hear idea to listen."
         )
@@ -168,6 +238,7 @@ class Shared(Gtk.ApplicationWindow):
 
     def clear(self):
         self.cancel_timer()
+        self.revealed = False
         if self.token:
             self.token.set()
             self.finish.set()
@@ -181,11 +252,30 @@ class Shared(Gtk.ApplicationWindow):
         self.timer = None
         return self.clear()
 
+    def activity(self, index):
+        if self.updating or self.operation:
+            return
+        if index != self.game:
+            self.game = index
+            self.idea = 0
+            self.clear()
+        else:
+            self.update()
+
+    def question(self):
+        if self.game == 2:
+            return RIDDLES[self.idea][int(self.revealed)]
+        return (IDEAS, TRIOS)[self.game][self.idea]
+
+    def answer(self):
+        if self.game == 2 and not self.operation:
+            self.revealed = not self.revealed
+            self.update()
+
     def next_idea(self):
         if not self.operation:
+            self.idea = (self.idea + 1) % len((IDEAS, TRIOS, RIDDLES)[self.game])
             self.clear()
-            self.idea = (self.idea + 1) % len(IDEAS)
-            self.prompt.set_text(IDEAS[self.idea])
 
     def focus(self, *_):
         if not self.is_active() and (self.operation or self.text.get_text()):
@@ -196,7 +286,8 @@ class Shared(Gtk.ApplicationWindow):
             self.clear()
             return True
         if event.keyval == Gdk.KEY_F8:
-            self.toggle()
+            if self.mic_key.first(event):
+                self.toggle()
             return True
         return False
 
@@ -224,7 +315,7 @@ class Shared(Gtk.ApplicationWindow):
             self.start(
                 "speak",
                 "Reading aloud. The microphone is off.",
-                self.text.get_text() or self.prompt.get_text(),
+                self.prompt.get_text() if self.revealed else self.text.get_text() or self.prompt.get_text(),
             )
 
     def start(self, kind, message, text=""):
@@ -289,6 +380,8 @@ class Shared(Gtk.ApplicationWindow):
                     )
             except engine.Cancelled:
                 pass
+            except audio.TurnHint as exc:
+                error = str(exc)
             except OSError, RuntimeError, ValueError, subprocess.SubprocessError:
                 error = (
                     "Check the speaker and try again."

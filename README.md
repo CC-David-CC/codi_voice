@@ -12,7 +12,9 @@ Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions
 
 Open **Office → Codi Voice**. Opening the app leaves the microphone off.
 
-For taking turns with friends, use the **Shared speaking session** desktop action or `~/.local/bin/codi-voice --shared`. This separate window has story starters, short local dictation and read-aloud. It clears words after a minute, on focus loss or on request. No take goes to the personal archive. For a child using a device independently, use a separate restricted OS login. See the [deployment guide](docs/deployment.md) for administrator controls and limitations.
+For solo play or turns with friends, finish personal work and exit Codi Voice. Use the **Shared speaking session** desktop action or `~/.local/bin/codi-voice --shared`. Pick **Stories**, **Three words** or **Riddles**. Listen to a clue, think of an answer and reveal it without using the microphone. If everyone agrees, tap **Speak** for up to 30 seconds to see and hear your words. Shared clears them after a minute, on focus loss or on request. No take goes to the personal archive.
+
+On the same login, Shared and personal windows cannot be open together. For a child using a device independently, use a separate restricted OS login. See the [deployment guide](docs/deployment.md) for administrator controls and limitations.
 
 | Tab | What to do |
 | --- | --- |

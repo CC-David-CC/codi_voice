@@ -104,9 +104,17 @@ def gui():
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, GLib, Gtk
 
-    from . import ui_parts
+    from . import session_gate, ui_parts
 
     shared = policy.current.shared
+    problem = session_gate.guard(shared)
+    if problem:
+        if "--stop" in sys.argv:
+            return 0
+        print(problem, file=sys.stderr)
+        if Gtk.init_check(None)[0]:
+            session_gate.explain(problem, shared)
+        return 2
     if shared:
         from .shared import Shared
     else:
@@ -117,12 +125,13 @@ def gui():
     class Codi(Gtk.Application):
         def __init__(self):
             super().__init__(
-                application_id="io.github.ccdavidcc.CodiVoice"
+                application_id=session_gate.APP_ID
                 + (".Managed" if paths.RELEASE else "")
                 + (".Shared" if shared else ""),
                 flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
             )
             self.window = None
+            self.starting = False
 
         def do_startup(self):
             Gtk.Application.do_startup(self)
@@ -130,6 +139,30 @@ def gui():
 
         def do_command_line(self, invocation):
             args = invocation.get_arguments()[1:]
+            if self.window is None:
+                if "--stop" in args:
+                    return 0
+                if self.starting:
+                    return 2
+                self.starting = True
+                try:
+                    problem = (
+                        session_gate.BUSY
+                        if session_gate.other_session(self.get_dbus_connection(), shared)
+                        else ""
+                    )
+                except GLib.Error:
+                    problem = session_gate.UNAVAILABLE
+                if problem:
+                    print(problem, file=sys.stderr)
+                    session_gate.explain(problem, shared)
+                    return 2
+                if not shared:
+                    try:
+                        paths.prepare()
+                    except OSError, RuntimeError:
+                        storage_error()
+                        return 1
             if shared:
                 if "--stop" in args:
                     if self.window:
@@ -273,19 +306,27 @@ def main():
         report = health.inspect()
         print(report.text(), end="")
         return 0 if report.passed else 1
-    if not policy.current.shared:
+    if opts.probe_assistants:
+        from . import session_gate
+
         try:
-            paths.prepare()
-        except OSError, RuntimeError:
+            fd = session_gate.acquire(False)
+        except OSError:
             print(
-                "Codi Voice could not open its private folders. Check permissions and space with codi-voice --support.",
+                "Exit Shared and check the login's runtime directory before probing assistants.",
                 file=sys.stderr,
             )
-            if not (opts.doctor or opts.probe_assistants or opts.stop):
-                storage_error()
+            return 2
+        try:
+            paths.prepare()
+            return doctor(True)
+        except OSError, RuntimeError:
+            print("Could not check the assistants. Check setup and local storage.", file=sys.stderr)
             return 1
-    if opts.doctor or opts.probe_assistants:
-        return doctor(opts.probe_assistants)
+        finally:
+            os.close(fd)
+    if opts.doctor:
+        return doctor()
     return gui()
 
 

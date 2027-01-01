@@ -57,6 +57,11 @@ def check(w, output, pump, save_window, activate):
         muted = shared.Shared(w.get_application())
         activate(muted)
         muted.toggle()
+        muted.choices[2].clicked()
+        muted.reveal.clicked()
+        assert muted.prompt.get_text() == shared.RIDDLES[0][1]
+        muted.other.clicked()
+        assert muted.prompt.get_text() == shared.RIDDLES[1][0] and not muted.revealed
         assert not muted.listen.get_visible() and capture.call_count == 3
         muted.close()
         activate(w)

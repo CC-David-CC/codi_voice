@@ -184,16 +184,34 @@ def level(pcm):
     return float(np.sqrt(np.mean(samples * samples))) / 32768
 
 
+def monitor(item):
+    """The default source may be a playback monitor even when renamed."""
+    props = item.get("properties", {})
+    if not isinstance(props, dict):
+        return True
+    return (
+        item.get("name", "").casefold().endswith(".monitor")
+        or str(props.get("device.class", "")).casefold() == "monitor"
+        or str(props.get("media.class", "")).casefold().startswith("audio/sink")
+        or item.get("monitor_of_sink") not in (None, "", "n/a", 4294967295, "4294967295")
+    )
+
+
 def device_choices(kind):
     """Return the PulseAudio device names. A sink monitor is never an input choice."""
     if kind not in ("sources", "sinks"):
         raise ValueError("Unknown device type.")
     data = sp.check_output(["pactl", "-f", "json", "list", kind], text=True, timeout=4)
     result = {}
-    for item in json.loads(data):
+    listing = json.loads(data)
+    if not isinstance(listing, list):
+        raise ValueError("Could not read the device list.")
+    for item in listing:
+        if not isinstance(item, dict):
+            continue
         name = item.get("name", "")
-        if name and not name.endswith(".monitor"):
-            result[name] = item.get("description") or name
+        if isinstance(name, str) and name and (kind != "sources" or not monitor(item)):
+            result[name] = str(item.get("description") or name)
     return result
 
 
@@ -419,9 +437,13 @@ def capture(
     return streams
 
 
+class TurnHint(ValueError):
+    """A message suitable for a short Shared turn."""
+
+
 def default_mic():
     source = sp.check_output(["pactl", "get-default-source"], text=True, timeout=4).strip()
-    if not source or source.endswith(".monitor"):
+    if not source or source.casefold().endswith(".monitor") or source not in device_choices("sources"):
         raise RuntimeError("Select a microphone before listening.")
     return source
 
@@ -443,9 +465,9 @@ def short_take(finish, stop, meter, ready):
         take.seek(0)
         with wave.open(take, "rb") as clip:
             if clip.getnframes() < RATE // 3:
-                raise ValueError("That was short. Try a few more words.")
+                raise TurnHint("That was short. Try a few more words.")
             if level(clip.readframes(RATE * 31)) < 0.0008:
-                raise ValueError("It was very quiet. Try moving closer.")
+                raise TurnHint("It was very quiet. Try moving closer.")
         take.seek(0)
         return transcribe(take.fileno(), stop)
 

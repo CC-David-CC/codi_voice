@@ -25,10 +25,31 @@ class AudioTests(unittest.TestCase):
         self.assertTrue(gate.done(5.4, 0, 0.1))
 
     def test_computer_audio_is_opt_in(self):
-        with patch.object(audio.sp, "check_output", return_value="test\n") as sink:
+        with (
+            patch.object(audio.sp, "check_output", return_value="test\n") as sink,
+            patch.object(audio, "device_choices", return_value={"test": "Test microphone"}),
+        ):
             self.assertEqual(audio.inputs(False), {audio.MIC: "test"})
             sink.assert_called_once_with(["pactl", "get-default-source"], text=True, timeout=4)
             self.assertEqual(audio.inputs(True)[audio.PLAYBACK], "test.monitor")
+
+    def test_renamed_monitor_is_never_a_microphone(self):
+        devices = [
+            {"name": "headset", "properties": {"device.class": "sound", "media.class": "Audio/Source"}},
+            {"name": "speaker", "properties": {"device.class": "monitor"}},
+            {"name": "other", "properties": {"media.class": "Audio/Sink/Virtual"}},
+            {"name": "monitor-copy", "monitor_of_sink": 0},
+            {"name": "default.MONITOR"},
+        ]
+        raw = json.dumps(devices)
+        with patch.object(audio.sp, "check_output", return_value=raw):
+            self.assertEqual(audio.device_choices("sources"), {"headset": "headset"})
+        for name in ("speaker", "other", "monitor-copy", "missing"):
+            with (
+                patch.object(audio.sp, "check_output", side_effect=[name, raw]),
+                self.assertRaises(RuntimeError),
+            ):
+                audio.default_mic()
 
     def test_cancel_before_start(self):
         stop = threading.Event()
@@ -159,6 +180,17 @@ class MarkerTests(unittest.TestCase):
         ):
             with self.subTest(rows=rows):
                 self.assertFalse(markers.find_label(rows, raw, 1000, 1000).can_confirm)
+
+    def test_distinct_controls_in_separate_masks_stay_unconfirmed(self):
+        raw = bridge.Point("Save draft", 506, 555)
+        self.assertTrue(markers.find_label("", raw, 1000, 1000, self.rows).can_confirm)
+        same = self.rows.replace("\t500\t", "\t501\t")
+        self.assertTrue(markers.find_label(self.rows, raw, 1000, 1000, same).can_confirm)
+        for alternate in (self.rows.replace("\t500\t", "\t650\t"), self.rows.replace("95.0", "60.0")):
+            self.assertFalse(markers.find_label(self.rows, raw, 1000, 1000, alternate).can_confirm)
+        for name in ("Save", "draft"):
+            part = bridge.Point(name, 500, 520)
+            self.assertFalse(markers.find_label(self.rows, part, 1000, 1000).can_confirm)
 
     def test_remote_tool_cannot_claim_its_mark_was_checked(self):
         self.assertIsNone(bridge.Point.parse({"label": "Save", "x": 20, "y": 30, "origin": "text"}))

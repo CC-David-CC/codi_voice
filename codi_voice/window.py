@@ -45,6 +45,7 @@ from .talk_view import Conversation
 from .transcript_find import TranscriptFind
 from .ui_parts import (
     ICON,
+    MicrophoneKey,
     Preview,
     add,
     button,
@@ -133,6 +134,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.speaker.configure(self.options)
         self.capture_state = audio.Controls()
         self._build()
+        self.mic_key = MicrophoneKey(self)
         self.meetings = Meetings(self)
         meeting_view.attach_evidence(self)
         self.connect("delete-event", self.leave)
@@ -1711,7 +1713,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.push.binding.down or event.state & Gdk.ModifierType.CONTROL_MASK
             ):
                 return True
-            self.toggle_mic()
+            if self.mic_key.first(event):
+                self.toggle_mic()
             return True
         if event.keyval == Gdk.KEY_Return and event.state & Gdk.ModifierType.CONTROL_MASK:
             if self.mode == "Chats":

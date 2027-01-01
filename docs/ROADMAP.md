@@ -7,6 +7,7 @@ The [README](../README.md) describes the current release. A checked box below me
 ## Deployment and access
 
 - [x] Offer an isolated app window for short shared speech practice without archived takes or agent tools.
+- [x] Prevent simultaneous personal and Shared windows on one login. Provide local stories, word play and riddles with optional speech.
 - [x] Supply administrator profiles, provider and host controls, fixed recording retention and categorical local events with offline tests.
 - [x] Build offline, inventory dependencies, verify a signed manifest and exercise version activation and rollback in a [disposable managed installation](managed-build.md).
 - [x] Diagnose missing local components, damaged settings and recording space without collecting account or meeting details. Offer a reviewed support file with no automatic upload.

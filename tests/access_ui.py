@@ -30,7 +30,7 @@ def accessible(pump):
         return json.loads(out)
 
 
-def send_keys(keys):
+def send_keys(keys, hold=None):
     assert os.environ.get("DISPLAY") not in (None, ":0", ":0.0")
     assert os.environ["DISPLAY"] == os.getenv("CODI_TEST_DISPLAY") or os.getenv("CODI_QA") == "1"
     # Use only the requested keycodes. Some X11 wrappers inject Alt for F1.
@@ -48,6 +48,9 @@ def send_keys(keys):
         assert min(codes) > 0
         for code in codes:
             xt.XTestFakeKeyEvent(display, code, 1, 0)
+        if hold:
+            x11.XSync(display, 0)
+            hold()
         for code in reversed(codes):
             xt.XTestFakeKeyEvent(display, code, 0, 0)
         x11.XSync(display, 0)
@@ -85,6 +88,13 @@ def check(app, output, pump, save, activate):
 
     w = VoiceWindow(app)
     activate(w)
+    with patch.object(w, "toggle_mic") as toggle:
+        send_keys("F8", lambda: pump(1.1))
+        pump(0.2)
+        assert toggle.call_count == 1, toggle.call_count
+        press("F8")
+        assert toggle.call_count == 2
+        print("Held F8 triggered one microphone toggle, next press one more.")
     w.draft.grab_focus()
     press("Tab")
     assert w.get_focus() != w.draft and read(w.draft) == ""
@@ -395,6 +405,13 @@ def practice(app, pump, save, output, activate):
     ):
         pad = shared.Shared(app)
         activate(pad)
+        original = pad.get_size()
+
+        def stable():
+            fits(pad)
+            assert pad.get_size() == original, (original, pad.get_size(), pad.prompt.get_text())
+            assert pad.listen.get_allocated_width() >= original.width * 0.39
+
         pad.large.clicked()
         pad.contrast.clicked()
         pump(0.25)
@@ -402,9 +419,43 @@ def practice(app, pump, save, output, activate):
         for index in range(len(shared.IDEAS)):
             pad.other.clicked()
             pump(0.09)
-            fits(pad)
+            stable()
             if index == 1:
                 save(pad, output / "Shared-contrast.png")
+        with patch.object(pad, "toggle") as toggle:
+            send_keys("F8", lambda: pump(1.1))
+            pump(0.2)
+            assert toggle.call_count == 1, toggle.call_count
+        for n, prompts in enumerate((shared.TRIOS, shared.RIDDLES), 1):
+            pad.text.set_text("Previous turn")
+            pad.choices[n].clicked()
+            assert not pad.text.get_text() and pad.game == n
+            for index, idea in enumerate(prompts):
+                pump(0.085)
+                stable()
+                assert pad.prompt.get_text() == (idea if n == 1 else idea[0])
+                assert pad.reveal.get_visible() == (n == 2)
+                if index == 0:
+                    save(pad, output / ("Shared-words.png" if n == 1 else "Shared-riddle.png"))
+                if n == 2:
+                    pad.reveal.clicked()
+                    pump(0.085)
+                    stable()
+                    assert pad.prompt.get_text() == idea[1] and pad.revealed
+                pad.other.clicked()
+                assert not pad.revealed
+        with patch.object(pad.speaker, "speak") as speak:
+            pad.text.set_text("A guess")
+            pad.reveal.clicked()
+            pad.say.clicked()
+            pump(0.2)
+            assert speak.call_count == 1 and speak.call_args.args[0] == shared.RIDDLES[0][1]
+            pad.reveal.clicked()
+            pad.say.clicked()
+            pump(0.18)
+            assert speak.call_args.args[0] == "A guess"
+        pad.choices[0].clicked()
+        assert not pad.text.get_text()
         pad.close()
         pump(0.1)
         fresh = shared.Shared(app)
