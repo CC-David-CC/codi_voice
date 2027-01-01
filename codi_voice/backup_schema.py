@@ -10,7 +10,6 @@ import json
 import re
 import struct
 import wave
-from collections import defaultdict
 from dataclasses import dataclass
 
 from . import audio, config, evidence, speakers, wave_io
@@ -158,25 +157,22 @@ def validate_revision(rev, durations, known):
         ensure(known.setdefault(uid, binding) == binding and len(known) <= MAX_ITEMS * 4)
     if not doc["evidence"]:
         return
-    # Avoid a second in-memory copy of a long transcript for a few citations.
-    wanted = set()
     for proof in doc["evidence"]:
-        exact(proof, "uid", "category", "start", "end", "offset")
+        ensure(isinstance(proof, dict))
+        if "span" in proof:
+            exact(proof, "uid", "category", "start", "end", "offset", "span")
+            span = proof["span"]
+            ensure(
+                items(span, 2)
+                and len(span) == 2
+                and number(span[0], 0, len(doc["text"]))
+                and number(span[1], span[0] + 1, len(doc["text"]))
+            )
+        else:
+            exact(proof, "uid", "category", "start", "end", "offset")
         ensure(number(proof["offset"], 0, len(doc["text"]) - 1))
-        wanted.add(proof["offset"])
-    expected = {
-        item["offset"]: item
-        for item in evidence.entries(doc["text"], doc["links"])
-        if item["offset"] in wanted
-    }
-    groups = defaultdict(list)
-    for proof in doc["evidence"]:
-        ensure(proof["category"] in evidence.SECTIONS)
         ensure(number(proof["start"], 0, len(doc["notes"])) and number(proof["end"], 1, len(doc["notes"])))
-        row = expected.pop(proof["offset"], None)
-        ensure(row and proof["uid"] == row["id"])
-        groups[proof["category"]].append(row)
-    ensure(evidence.render(groups) == (doc["notes"], doc["evidence"]))
+    ensure(evidence.verified(doc))
 
 
 @dataclass(frozen=True)

@@ -1673,7 +1673,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         def done(reply):
             if self.mode == "Meeting":
-                self.notes = clean_reply(reply.text)
+                meeting_view.assistant_reply(self, product, clean_reply(reply.text))
+                return
             else:
                 self.dialogue[self.mode].append((text, product, clean_reply(reply.text)))
                 if self.mode in ("Talk", "Screen"):

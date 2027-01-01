@@ -34,6 +34,7 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 - [x] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
 - [x] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
 - [x] Back up a complete saved project to an encrypted file. Verify it, restore a separate copy on another installation and test interrupted recovery.
+- [x] Review multiple spoken claims independently within one timestamp. Verify quotations against the transcript and keep assistant replies separate from linked excerpts.
 - [x] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
 - [x] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
 

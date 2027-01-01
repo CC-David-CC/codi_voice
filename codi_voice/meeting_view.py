@@ -73,10 +73,29 @@ def play(w, path, start, length, title):
     )
 
 
+def assistant_reply(w, product, reply):
+    state = w.meetings
+    dlg, body, save = dialog(w, product + " reply", "Add to personal notes", width=840, height=530)
+    save.set_sensitive(bool(state.store) and not state.recovery)
+    add(body, label("Assistant text can be wrong. It has no linked audio.", "meta", wrap=True))
+    box, view, _ = editor("", False, "response")
+    add(body, box, True)
+    put(view, reply)
+    dlg.show_all()
+    keep = dlg.run() == Gtk.ResponseType.OK and save.get_sensitive()
+    dlg.destroy()
+    if not keep or w.closing:
+        return
+    if state.flush():
+        state.memo = (state.memo + "\n\n" if state.memo else "") + product + " · unverified reply\n" + reply
+        if state.flush("Saved assistant reply"):
+            w.info("Saved in Projects → Notes. Linked quotations are unchanged.")
+
+
 def review_table(content, rows, categories):
     search = add(content, Gtk.SearchEntry())
     search.set_name("transcript-find")
-    search.set_placeholder_text("Search all lines to include, move or remove a quotation")
+    search.set_placeholder_text("Search for a quotation to include, move or remove")
     scroll = add(content, Gtk.ScrolledWindow(), True)
     scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     model = Gtk.ListStore(str, str, str, int)
@@ -104,7 +123,7 @@ def review_table(content, rows, categories):
         _, it = view.get_selection().get_selected()
         if it is None:
             return
-        pos = model[it][3]
+        pos = evidence.key(rows[model[it][3]])
         category = select.get_active_text()
         if category in evidence.SECTIONS:
             categories[pos] = category
@@ -126,12 +145,12 @@ def review_table(content, rows, categories):
     def populate(*_):
         query = search.get_text().strip().casefold()
         model.clear()
-        for item in rows:
-            category = categories.get(item["offset"], "—")
+        for index, item in enumerate(rows):
+            category = categories.get(evidence.key(item), "—")
             speaker = (item["time"] or "Text") + " " + item["speaker"]
             if query and query not in (category + " " + speaker + " " + item["quote"]).casefold():
                 continue
-            model.append((category, speaker, item["quote"], item["offset"]))
+            model.append((category, speaker, item["quote"], index))
 
     search.connect("search-changed", populate)
     populate()
@@ -233,8 +252,8 @@ def library(w):
     widget, memo, _ = editor("Add a decision, a deadline or a question…")
     add(notes, widget, True)
     put(memo, state.memo)
-    items = list(evidence.entries(read(w.draft), w.names.snapshot()))
-    original = {e["offset"]: e["category"] for e in state.evidence}
+    items = list(evidence.passages(read(w.draft), w.names.snapshot(), state.evidence))
+    original = {evidence.key(e): e["category"] for e in state.evidence}
     changes = original.copy()
     review_page = page("Review")
     review_table(review_page, items, changes)

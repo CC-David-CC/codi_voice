@@ -29,7 +29,8 @@ class Meetings:
         self.completed = None
         self.states = {}
         self.evidence = []
-        self.categories = {}
+        self.previous_notes = None
+        self.review_source = None
         self.memo = ""
         self.dirty = False
         self.open_dialog = False
@@ -110,7 +111,7 @@ class Meetings:
         self.dirty = True
         if self.evidence:
             # Only a surviving original utterance can inherit a review decision.
-            self.categories = {e["uid"]: e["category"] for e in self.evidence if e["uid"]}
+            self.previous_notes = self.review_source
         self.evidence = []
         if self.timer:
             GLib.source_remove(self.timer)
@@ -137,14 +138,16 @@ class Meetings:
             self.timer = None
         if self.loading or self.recovery or self.owner.mode != "Meeting":
             return True
-        if self.categories:
+        if self.previous_notes:
             w = self.owner
-            rows = list(evidence.entries(read(w.draft), w.names.snapshot()))
-            selections = {r["offset"]: self.categories[r["id"]] for r in rows if r["id"] in self.categories}
-            w.notes, self.evidence = evidence.reviewed(rows, selections)
-            self.categories = {}
+            proofs = self.previous_notes["evidence"]
+            w.notes, self.evidence = evidence.revise(read(w.draft), w.names.snapshot(), self.previous_notes)
+            self.previous_notes = None
             w.refresh()
+            if len(self.evidence) < len(proofs):
+                w.info("Some quotations changed. Check Projects → Review to add them again.")
         doc = self.current()
+        self.review_source = doc if self.evidence else None
         if not self.key and not any(doc.values()):
             return True
         try:
@@ -184,7 +187,8 @@ class Meetings:
             w.drafts["Meeting"] = doc["text"]
             w.notes = doc["notes"]
             self.evidence = doc["evidence"]
-            self.categories = {}
+            self.review_source = doc if self.evidence else None
+            self.previous_notes = None
             self.memo = doc["memo"]
             self.dirty = False
             w.finder.close()

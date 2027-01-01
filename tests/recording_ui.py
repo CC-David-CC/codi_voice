@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from gi.repository import Gdk, GLib, Gtk
 
-from codi_voice import audio, bridge, desktop, engine, paths, projects, speakers
+from codi_voice import audio, bridge, desktop, engine, evidence, meeting_view, paths, projects, speakers
 from codi_voice.recording_view import Player
 from codi_voice.ui_parts import read
 
@@ -304,6 +304,62 @@ def check(w, output, pump, save_window):
         buf.insert(buf.get_iter_at_offset(read(w.draft).index("cameras")), "new ")
         w.meetings.flush()
         assert "new cameras" in w.notes and w.meetings.evidence[0]["uid"] == old
+        buf.insert(buf.get_end_iter(), " Who will sign?")
+        w.meetings.flush()
+        assert "Who will sign" not in w.notes
+        done = []
+
+        def filtered_choice(dlg, page):
+            try:
+                search, scroll, controls = page.get_children()
+                table = scroll.get_child()
+                assert len(table.get_model()) == 1
+                assert "Who will sign" in table.get_model()[0][2]
+                table.get_selection().select_path(0)
+                select, apply = controls.get_children()
+                select.set_active(3)
+                apply.clicked()
+                done.append(True)
+            finally:
+                dlg.response(Gtk.ResponseType.OK)
+            return False
+
+        def filtered_review():
+            for dlg in Gtk.Window.list_toplevels():
+                if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "Meeting projects":
+                    pages = next(
+                        c for c in dlg.get_content_area().get_children() if isinstance(c, Gtk.Notebook)
+                    )
+                    pages.set_current_page(2)
+                    page = pages.get_nth_page(2)
+                    page.get_children()[0].set_text("who will sign")
+                    GLib.timeout_add(340, filtered_choice, dlg, page)
+                    return False
+            return True
+
+        GLib.timeout_add(130, filtered_review)
+        w.projects_button.clicked()
+        before = projects.Store().read(key)
+        assert done and "Open questions" in w.notes and evidence.verified(before)
+        assert len(before["evidence"]) == 3
+        assert before["evidence"][1]["uid"] == before["evidence"][2]["uid"]
+        assert before["evidence"][1]["span"] != before["evidence"][2]["span"]
+
+        def reply_dialog(answer):
+            for dlg in Gtk.Window.list_toplevels():
+                if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "QCodex reply":
+                    dlg.response(answer)
+                    return False
+            return True
+
+        for answer in (Gtk.ResponseType.CANCEL, Gtk.ResponseType.OK):
+            GLib.timeout_add(115, reply_dialog, answer)
+            meeting_view.assistant_reply(w, "QCodex", "Synthetic suggestion.")
+            now = projects.Store().read(key)
+            assert w.notes == before["notes"] == now["notes"]
+            assert w.meetings.evidence == before["evidence"] == now["evidence"]
+            assert ("Synthetic suggestion." in now["memo"]) == (answer == Gtk.ResponseType.OK)
+        print("Filtered sentence review and separate assistant reply passed")
         test_background(w, folder, pump, key)
     w.speaker_count.set_active(0)
     w.clear()

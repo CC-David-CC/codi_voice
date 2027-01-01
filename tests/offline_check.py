@@ -126,6 +126,13 @@ def main():
                     assert references and all(evidence.clip(r["uid"], links) for r in references)
                     print("Notes", notes[:360], flush=True)
                     assert "friday" in notes.lower() and "blue" in notes.lower()
+                    mixed = "[00:02 · Morgan (Speaker 1) · Microphone] We agreed to use blue. I will bring the cameras on Friday. Who will host?"
+                    mixed_links = projects.link_text(mixed, tracks)
+                    summary, proofs = evidence.generate(model, mixed, mixed_links, stop)
+                    assert {p["category"] for p in proofs} == set(evidence.SECTIONS[1:]), summary
+                    assert all(p["uid"] == mixed_links[0]["id"] for p in proofs)
+                    assert len({tuple(p["span"]) for p in proofs}) == 3
+                    print("Single-turn decision, action and question each verified against source audio.")
                 else:
                     answer = model.chat("Which day was named here? " + text, [], stop)
                     print("Spoken answer", answer[:125], flush=True)

@@ -155,6 +155,20 @@ class Projects(unittest.TestCase):
             self.assertEqual(library.recover(), set())
             self.assertEqual(len(list(receiver.iterdir())), 4)
 
+    def test_multiple_quotations_on_one_timestamp_survive_restore(self):
+        doc = dict(self.doc, text=self.doc["text"] + " Who can sign? We agreed on green.")
+        rows = list(evidence.passages(doc["text"], doc["links"]))
+        doc["notes"], doc["evidence"] = evidence.reviewed(
+            rows, {evidence.key(r): g for r, g in zip(rows[-3:], evidence.SECTIONS[1:], strict=True)}
+        )
+        self.store.save(self.key, doc)
+        self.make()
+        key = backup.restore(self.store, self.unlocked(), 0, self.stop)
+        restored = self.store.read(key)
+        self.assertEqual(restored["evidence"], doc["evidence"])
+        self.assertEqual(restored["notes"], doc["notes"])
+        self.assertEqual(len({p["uid"] for p in restored["evidence"]}), 1)
+
     def test_cancellation_during_audio_and_after_last_history_row(self):
         self.make()
         verified = self.unlocked()

@@ -15,7 +15,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import archive, audio, paths, policy, speakers, wave_io
+from . import archive, audio, evidence, paths, policy, speakers, wave_io
 from .engine import check
 
 
@@ -103,17 +103,27 @@ def document(data):
         if not isinstance(doc["links"], list) or not isinstance(doc["evidence"], list):
             raise Unreadable()
         identifiers = {}
+        positions = set()
         for link in doc["links"]:
             if not (
                 all(text(link[k]) for k in ("id", "source", "time", "path"))
                 and link["id"]
                 and link["id"] not in identifiers
                 and offset(link["offset"], len(doc["text"]))
+                and link["offset"] not in positions
                 and speakers.stamp(speakers.seconds(link["time"])) == link["time"]
             ):
                 raise Unreadable()
             identifiers[link["id"]] = link["offset"]
+            positions.add(link["offset"])
         for item in doc["evidence"]:
+            if "span" in item and not (
+                isinstance(item["span"], list)
+                and len(item["span"]) == 2
+                and all(offset(i, len(doc["text"])) for i in item["span"])
+                and item["span"][0] < item["span"][1]
+            ):
+                raise Unreadable()
             if not (
                 text(item["category"])
                 and text(item["uid"])
@@ -124,6 +134,8 @@ def document(data):
                 and item["start"] < item["end"]
             ):
                 raise Unreadable()
+        if not evidence.verified(doc):
+            raise Unreadable()
     except (KeyError, TypeError, IndexError, ValueError, OverflowError) as exc:
         raise Unreadable() from exc
     return doc
