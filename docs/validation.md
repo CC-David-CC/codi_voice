@@ -50,10 +50,13 @@ The checks passed at 1280 × 720 and 1920 × 1000 on the development host and at
 ### Conversation and audio devices
 
 ```bash
+dbus-run-session -- bash tests/check-audio.sh --soundcheck "$out/check"
 dbus-run-session -- bash tests/check-audio.sh --devices
 dbus-run-session -- bash tests/check-audio.sh --talk
 bash tests/check-pipewire.sh
 ```
+
+The meeting setup test runs on a disposable desktop with an isolated audio server. It checks silence on one channel while the other receives a generated signal, removes the selected virtual headset, verifies the unavailable choice stays selected, cancels an active level check and verifies only the separate Start recording action saves a take. Opening the dialog, testing and closing create no archived take. The same test passed at 1280 × 720 and 1920 × 1000 on the Ally.
 
 The device fixture adds a disposable headset, removes it while recording and playing, checks that its streams end, verifies the remaining meeting track continues and re-creates the same named device. A previous transport silently moved both streams to other devices in this test. The replacement requests [PA_STREAM_DONT_MOVE](https://freedesktop.org/software/pulseaudio/doxygen/def_8h.html) and [PipeWire routing restrictions](https://docs.pipewire.org/page_man_pipewire-props_7.html) on each stream. The independent PipeWire test runs under Bubblewrap with a private bus, network namespace and no sound hardware. On the Ally, the synthetic monitor received the expected signal and both streams stopped when removed, with a second device still available. These tests do not cover a real headset changing between Bluetooth profiles, a driver that repurposes an existing route or audio remapping outside the app.
 

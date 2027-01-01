@@ -20,6 +20,7 @@ A meeting is useful even if the transcription fails. Keep both sources playable 
 
 - [x] Keep all five microphone modes by default, including stopped takes and unsent drafts. Keep the microphone off until the user initiates capture.
 - [x] Record in-person meetings on the room microphone. For online and hybrid meetings, optionally capture computer output in a separate WAV.
+- [x] Estimate available time and test the selected devices before recording. Save a take only after the separate Start recording action.
 - [x] Show independent levels, device choices, silence, clipping and stalled-device warnings. A working track should survive the other device failing.
 - [x] Add pause, resume, persistent bookmarks and remaining time based on storage.
 - [x] Store separate bookmark positions on asynchronous devices. Test lock and sleep signals, stop private turns and keep approved meetings running during a screen lock.

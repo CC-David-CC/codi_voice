@@ -173,6 +173,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_SOUNDCHECK"):
+        from tests import soundcheck_ui
+
+        soundcheck_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for sound checks")
+        return
     if os.getenv("CODI_TEST_PRESENCE"):
         from tests import presence_ui
 

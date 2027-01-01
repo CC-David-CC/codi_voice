@@ -23,8 +23,8 @@ cat >"$tmp/config.pa" <<EOF
 .fail
 load-module module-native-protocol-unix socket=$tmp/native
 load-module module-null-sink sink_name=qa_input rate=16000 channels=1
-load-module module-null-sink sink_name=qa_output rate=16000 channels=1
-load-module module-remap-source source_name=qa_speech master=qa_input.monitor channels=1
+load-module module-null-sink sink_name=qa_output rate=16000 channels=1 sink_properties=device.description=Headphones
+load-module module-remap-source source_name=qa_speech master=qa_input.monitor channels=1 source_properties=device.description=Microphone
 set-default-sink qa_output
 set-default-source qa_input.monitor
 EOF
@@ -49,7 +49,10 @@ done
 if [[ ! -S "$tmp/native" ]]; then tail -10 "$tmp/server.log"; exit 1; fi
 test "$(pactl get-default-source)" = qa_input.monitor
 test "$(pactl get-default-sink)" = qa_output
-if [[ ${1:-} == --presence ]]; then
+if [[ ${1:-} == --soundcheck ]]; then
+    export CODI_TEST_SOUNDCHECK=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
+    bash tests/check-gui.sh "$2"
+elif [[ ${1:-} == --presence ]]; then
     export CODI_TEST_PRESENCE=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"
 elif [[ ${1:-} == --work ]]; then

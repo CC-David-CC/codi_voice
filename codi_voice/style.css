@@ -77,6 +77,11 @@ separator {background:#dfe7dc;min-height:1px;}
 scrollbar slider {background:#a3b4a4;border-radius:8px;min-width:7px;min-height:25px;}
 progressbar trough {background: #376258; min-height:8px; border:none;border-radius:8px;}
 progressbar progress {background:#bff59d;min-height:8px; border:none;border-radius:8px;}
+progressbar#test-level trough {background:#dbe3dc; min-height:12px;}
+progressbar#test-level progress {background:#137457; min-height:12px;}
+progressbar#test-level.clipped progress {background:#983410;}
+#check-title {font-size:23px; font-weight:700;}
+.compact #check-title {font-size:19px;}
 .compact * {font-size:17px;}
 .compact button {padding:6px 12px;min-height:32px;}
 .compact button label, .compact #tabs button label, .compact #voice #sub, .compact #status, .compact checkbutton label {font-size:17px;}

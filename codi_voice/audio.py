@@ -272,6 +272,24 @@ def _sync_wav(stream):
     os.fsync(stream.fileno())
 
 
+def open_input(stack, label, device):
+    """Start a single fixed PCM source and always reap it before leaving the stack."""
+    policy.require("microphone")
+    if label not in (MIC, PLAYBACK) or not device:
+        raise ValueError("Choose an audio device.")
+    if label == PLAYBACK or device.casefold().endswith(".monitor"):
+        policy.require("computer_audio")
+    proc = sp.Popen(
+        [paths.PCM, "record", device, str(RATE), "1", label],
+        stdin=sp.DEVNULL,
+        stdout=sp.PIPE,
+        stderr=sp.DEVNULL,
+    )
+    stack.callback(proc.stdout.close)
+    stack.callback(terminate, proc)
+    return proc
+
+
 def capture(
     folder,
     devices,
@@ -342,14 +360,7 @@ def capture(
             if not temporary:
                 _sync_wav(raw)
                 paths.sync_directory(path.parent)
-            proc = sp.Popen(
-                [paths.PCM, "record", device, str(RATE), "1", label],
-                stdin=sp.DEVNULL,
-                stdout=sp.PIPE,
-                stderr=sp.DEVNULL,
-            )
-            stack.callback(proc.stdout.close)
-            stack.callback(terminate, proc)
+            proc = open_input(stack, label, device)
             streams[label] = path
             channels[label] = (proc, output, raw)
             multiplexer.register(proc.stdout, selectors.EVENT_READ, label)

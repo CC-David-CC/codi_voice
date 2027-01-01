@@ -105,6 +105,8 @@ def audit(event, subject=""):
         "capture_start",
         "capture_stop",
         "capture_failed",
+        "level_check_start",
+        "level_check_stop",
         "connect_local",
         "connect_ssh",
         "prompt",

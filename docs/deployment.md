@@ -57,11 +57,11 @@ Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate l
 | `providers` | Allowed app-server profiles, `QCodex` or `Codex`. Listing one permits opening that local history. The server owns the login, model and project tools. |
 | `ssh_hosts` | Exact SSH aliases or `user@host` entries. Empty disables SSH. Requires a provider. The system's SSH configuration, DNS and known hosts determine the actual endpoint. Independently administer those and enforce an outbound network policy. |
 | `recording_days` | Optional fixed retention for new archived WAVs, including imports. Set 1, 7, 30, 90, 365 or 0 for indefinite. Omit to allow user preferences. Prior files keep their existing metadata. A fixed policy also disables individual deadline changes in the app. It does not prevent a user from moving files to Trash. Shared does not accept this field. |
-| `audit` | Optional boolean. Emit best-effort categorical events to local syslog, default false. Events can describe app start, capture, connection, prompt, terminal, screen, click, paste, undo paste, export, review decisions, interruption, changes to deadlines, discarded progress and moves to Trash. Event data excludes audio, request and answer text, host names, file paths, identifiers and credentials. The OS may add process and account metadata. |
+| `audit` | Optional boolean. Emit best-effort categorical events to local syslog, default false. Events can describe app start, sound checks, capture, connection, prompt, terminal, screen, click, paste, undo paste, export, review decisions, interruption, changes to deadlines, discarded progress and moves to Trash. Event data excludes audio, request and answer text, host names, file paths, identifiers and credentials. The OS may add process and account metadata. |
 
 | Capability | Effect |
 | --- | --- |
-| `microphone` | User-initiated microphone capture. Managed records to disk. Shared uses a short temporary turn. |
+| `microphone` | User-initiated microphone capture. Managed recording saves to disk. The optional eight-second level check discards the samples. Shared uses a short temporary turn. |
 | `computer_audio` | Adds separate playback capture to a meeting. Requires microphone. The audio system controls routing and can remap what an input contains. |
 | `hands_free` | Enables opt-in repeated microphone turns in Talk. Requires microphone. |
 | `voice_interrupt` | Allows a further choice to keep the microphone recording while Codi speaks. Requires `hands_free`. Both choices are off on entry. The original mic recording includes room sound and echoes. |

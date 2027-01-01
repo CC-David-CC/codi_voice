@@ -33,6 +33,7 @@ from . import (
     screen_view,
     settings,
     shortcut,
+    soundcheck_view,
     speakers,
     vocabulary,
     vocabulary_view,
@@ -120,6 +121,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.notes = ""
         self.frame = self.point = None
         self.recording = self.busy = self.closing = False
+        self.input_check = None
         self.pending_capture = False
         self.job_id = 0
         self.stop = threading.Event()
@@ -477,6 +479,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if self.closing:
             return
         self.push.cancel()
+        if self.input_check:
+            self.input_check.cancel()
         self.hands.set_active(False)
         self.inserted = self.original = None
         self.undo_available = False
@@ -865,6 +869,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.update_enabled()
 
     def abort(self):
+        if self.input_check:
+            self.input_check.cancel()
+            return
         self.push.cancel()
         self.hands.set_active(False)
         self.finish.set()
@@ -989,32 +996,20 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.capture_window(self.toggle_mic)
             return
         ready = presence.Guard()
-        if self.mode == "Meeting" and not confirm(
-            self,
-            "Record meeting?",
-            "Get everyone’s permission first. Codi saves microphone audio"
-            + (" and all computer sounds as separate WAV files" if self.system_audio.get_active() else "")
-            + " in Recordings on this device, even if you stop transcription."
-            + (
-                " Codi will group voices for this recording only."
-                if self.label_speakers.get_active()
-                else ""
-            )
-            + " Recording stops after four hours. Allow 461 MB per track for four hours.",
-            "Start recording",
-        ):
+        meeting = self.mode == "Meeting"
+        system = meeting and policy.allowed("computer_audio") and self.system_audio.get_active()
+        selected = soundcheck_view.choose(self, system) if meeting else None
+        if meeting and not selected:
             return
         if ready.expired():
             self.info("Confirm recording again after unlocking.")
             return
-        meeting = self.mode == "Meeting"
         mode = self.mode
         use_words = mode in ("Dictate", "Chats") and policy.allowed("dictionary")
         prompt = self.words.prompt() if use_words else ""
         if use_words and mode == "Dictate":
             prompt = dictation.hints(self.style.get_active_id(), self.words, self.options["corrections"])
         show_live = mode in ("Dictate", "Talk") and self.options["partial"]
-        system = meeting and policy.allowed("computer_audio") and self.system_audio.get_active()
         meeting_job = None
         if meeting:
             try:
@@ -1105,8 +1100,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 warnings.append(message)
                 progress(message)
 
-            devices = audio.inputs(
-                system, self.options["microphone"], self.options["output"], stop=stop, notify=progress
+            devices = (
+                selected.inputs(stop, progress)
+                if selected
+                else audio.inputs(
+                    False, self.options["microphone"], self.options["output"], stop=stop, notify=progress
+                )
             )
             try:
                 location = (

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from gi.repository import Gio, GLib
 
-from codi_voice import archive, audio, paths, policy, presence, shared, window
+from codi_voice import archive, audio, paths, policy, presence, shared, soundcheck, window
 from tests.device_check import streams
 
 
@@ -94,7 +94,11 @@ def check(app, pump, activate):
         w.choose("Meeting")
         w.system_audio.set_active(True)
         with (
-            patch.object(window, "confirm", return_value=True),
+            patch.object(
+                window.soundcheck_view,
+                "choose",
+                return_value=soundcheck.Selection("qa_speech", "qa_output"),
+            ),
             patch.object(audio, "recognize", return_value="[00:00 · Microphone] Status check."),
         ):
             w.toggle_mic()

@@ -52,6 +52,8 @@ checkbutton check {background:#fff;color:#000;border-color:#000;}
 checkbutton check:checked {background:#040404;color:#fff;}
 #voice checkbutton check:checked {background:#ffed81;color:#000;}
 #badge {background:#d7e7ee;color:#000;}
+progressbar#test-level trough {background:#fff;box-shadow:inset 0 0 0 2px #000;}
+progressbar#test-level progress {background:#002956;}
 #recordings row:selected, #quotations:selected, button#chat-row:checked {background:#ffed81;color:#000;}
 scrollbar slider, scrollbar.vertical slider {background:#163765;}
 #library scrollbar slider {background:#fff;}
