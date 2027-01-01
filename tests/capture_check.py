@@ -8,6 +8,7 @@ import threading
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 
 from codi_voice import audio, engine, speakers
@@ -17,6 +18,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=int, default=8)
     parser.add_argument("--fixture", type=Path)
+    parser.add_argument("--playback-fixture", type=Path, help="Use a different signal for computer sound")
+    parser.add_argument(
+        "--project",
+        action="store_true",
+        help="Verify bookmarks, a worker restart, persisted evidence links and reload",
+    )
     parser.add_argument("--mic-only", action="store_true", help="Use only the simulated room microphone.")
     parser.add_argument(
         "--transcribe",
@@ -29,10 +36,17 @@ def main():
         parser.error("Test duration must be 6 seconds or longer and below the meeting limit.")
     if args.transcribe is not None and not 1 <= args.transcribe <= audio.MAX_SPEAKERS:
         parser.error("Select an expected speaker count between 1 and 20.")
+    if args.project and args.transcribe is None:
+        parser.error("Choose --transcribe COUNT with --project")
     assert os.environ["PULSE_SERVER"].startswith("unix:/tmp/codi-audio.")
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     assert subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() == "qa_output"
-    with tempfile.TemporaryDirectory(prefix="capture-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="capture-check-") as tmp, ExitStack() as stack:
+        if args.project:
+            from tests.project_run import Trial
+
+            trial = Trial(stack, tmp, args.transcribe)
+            tmp = trial.folder
         if args.fixture:
             source = args.fixture
         else:
@@ -41,6 +55,11 @@ def main():
         with wave.open(str(source)) as f:
             data = audio.read_pcm(f, 90)
         assert audio.level(data) > 0.01
+        secondary = data
+        if args.playback_fixture:
+            with wave.open(str(args.playback_fixture)) as f:
+                secondary = audio.read_pcm(f, 90)
+                assert audio.level(secondary) > 0.01
         stop, done = threading.Event(), threading.Event()
         start = time.monotonic()
         devices = {audio.MIC: "qa_input.monitor"}
@@ -54,9 +73,19 @@ def main():
 
         print("Started virtual capture for", args.seconds, "seconds on", list(devices), flush=True)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            recording = pool.submit(audio.capture, tmp, devices, done, stop, readings, meeting=True)
+            recording = pool.submit(
+                audio.capture,
+                tmp,
+                devices,
+                done,
+                stop,
+                readings,
+                meeting=True,
+                controls=trial.controls if args.project else None,
+            )
 
             def feed(sink):
+                signal = secondary if sink == "qa_output" else data
                 args = [
                     "paplay",
                     "--raw",
@@ -70,10 +99,10 @@ def main():
                 with subprocess.Popen(args, stdin=subprocess.PIPE) as p:
                     try:
                         while not done.is_set():
-                            for k in range(0, len(data), 32000):
+                            for k in range(0, len(signal), 32000):
                                 if done.is_set():
                                     break
-                                p.stdin.write(data[k : k + 32000])
+                                p.stdin.write(signal[k : k + 32000])
                     finally:
                         engine.terminate(p)
 
@@ -94,6 +123,8 @@ def main():
                             with wave.open(str(Path(tmp) / (key + ".wav"))) as test:
                                 saved.append(round(test.getnframes() / test.getframerate(), 2))
                         print("Elapsed", round(elapsed, 1), "playable seconds", saved, flush=True)
+                        if args.project:
+                            trial.mark()
                         assert min(saved) >= elapsed - 6
                         next_report = (int(elapsed) // 300 + 1) * 300
                     done.wait(min(1, args.seconds - elapsed))
@@ -120,13 +151,17 @@ def main():
         print("Timed capture, independent meters, checkpoints and playable WAVs passed", flush=True)
         if args.transcribe is not None:
             started = time.monotonic()
-            result = audio.recognize(
-                tracks,
-                stop,
-                lambda _: None,
-                meeting=True,
-                label_speakers=True,
-                speaker_count=args.transcribe,
+            result = (
+                trial.verify(tracks)
+                if args.project
+                else audio.recognize(
+                    tracks,
+                    stop,
+                    lambda _: None,
+                    meeting=True,
+                    label_speakers=True,
+                    speaker_count=args.transcribe,
+                )
             )
             people = speakers.people(result)
             count = sum(p.source == audio.MIC for p in people.values())

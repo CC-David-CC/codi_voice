@@ -71,7 +71,7 @@ def main():
                     future = pool.submit(
                         audio.capture,
                         folder,
-                        audio.inputs(meeting),
+                        audio.inputs(meeting, "qa_speech"),
                         finish,
                         stop,
                         lambda _, val, values=levels: values.append(val),

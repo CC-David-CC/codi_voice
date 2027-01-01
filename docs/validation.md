@@ -25,6 +25,27 @@ The desktop check starts a disposable X11 display, tests paste and focus changes
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
+### Conversation and audio devices
+
+```bash
+dbus-run-session -- bash tests/check-audio.sh --devices
+dbus-run-session -- bash tests/check-audio.sh --talk
+bash tests/check-pipewire.sh
+```
+
+The device fixture adds a disposable headset, removes it while recording and playing, checks that its streams end, verifies the remaining meeting track continues and re-creates the same named device. A previous transport silently moved both streams to other devices in this test. The replacement requests [PA_STREAM_DONT_MOVE](https://freedesktop.org/software/pulseaudio/doxygen/def_8h.html) and [PipeWire routing restrictions](https://docs.pipewire.org/page_man_pipewire-props_7.html) on each stream. The independent PipeWire test runs under Bubblewrap with a private bus, network namespace and no sound hardware. On the Ally, the synthetic monitor received the expected signal and both streams stopped when removed, with a second device still available. These tests do not cover a real headset changing between Bluetooth profiles, a driver that repurposes an existing route or audio remapping outside the app.
+
+The Talk test sends Codi's own spoken output through a delayed virtual microphone, adds a second synthesized voice during the reply and checks for an interruption, live draft, saved original WAV and recognized follow-up. One Ally run stopped speech about 240 ms after starting the second virtual player. The follow-up correctly mentioned a camera and Friday. A CPU-only echo control completed without an interruption. A single latency sample includes player startup and varies with load. The desktop suite independently checks the touch control, opt-in history and focus loss at 1920 × 1000 and 1280 × 720.
+
+Run the filter measurements in the [speech fixture environment](#repeatable-speech-fixture). Use `--clips DIR` to reuse an existing set of 21 generated clips. An alternate seed changes the simulated delays and room responses.
+
+```bash
+PYTHONPATH="$qa/packages" "$app/venv/bin/python" -um tests.speech_filter --seed 386 --count 35
+PYTHONPATH="$qa/packages" "$app/venv/bin/python" -um tests.speech_filter --seed 587 --volume .14
+```
+
+Each case runs with and without a second voice. Test signals include direct echo, clock drift, light and heavy reflections and an independent voice without playback bleed. Simulated delays range from 40 to 1,400 ms. A trigger before the added voice counts as false. The timing metric ends when the gate fires. It does not include speech recognition. During development, one 350-case run on freshly generated voices detected all 175 normal-volume interruptions, with 3 false triggers among 175 controls. At 0.14 instead of 0.45 voice amplitude, a separate run with the fixed clips detected 60 of 70 interruptions and no false triggers among 70 controls. All ten misses involved simulated room reflections. The release uses a longer onset only during uncertain echo matches. We tested three further syntheses with 25 cases per condition and seeds 377, 454 and 531. The same 375 controls were paired with both volumes. We counted 375 of 375 normal-volume interruptions, 311 of 375 quiet ones and zero false triggers on the paired controls. These were tuning fixtures, so the numbers are regression checks. Repeated synthesis, distance and microphone gain can change these outcomes. A real handheld in a room with people still needs acoustic testing.
+
 ### Dictation
 
 ```bash
@@ -105,7 +126,7 @@ The two duration tests cover different parts of the application. A long WAV exer
 
 ### Repeatable speech fixture
 
-For an optional benchmark, use a separate copy of the [Piper LibriTTS test voice](https://huggingface.co/rhasspy/piper-voices/tree/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/libritts/high) and a temporary package directory. The app installer does not include these QA dependencies.
+For an optional benchmark, use a separate copy of the [Piper LibriTTS test voice](https://huggingface.co/rhasspy/piper-voices/tree/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/libritts/high) and a temporary package directory. The speech pack includes this voice. The extra scoring dependencies are for testing only.
 
 ```bash
 qa=$(mktemp -d)
@@ -158,5 +179,7 @@ dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10820
 ```
 
 This exercise uses the same recording loop as the app. It checks the WAV headers while the files are still open, then verifies the final sizes, permissions and signal at the beginning, middle and end. It uses a short synthetic phrase by default. The long run used `--fixture` with a separate synthetic four-voice WAV. Allow about 700 MB of temporary space for the long run. The fixture removes its own files at exit. Normal in-app recordings remain in the Recordings folder.
+
+On the earlier two-track recording implementation a real-time 10,820-second run on the Ally produced two independently playable WAVs. Each contained 10,818.24 seconds of audio in 346,183,724 bytes. The ongoing header, file permission, level, size and beginning/middle/end checks passed. This test used synthetic devices. It did not exercise physical microphone placement, network calling, suspend or a failing battery.
 
 The Ally also ran `--capture --seconds 5420 --mic-only --fixture seven.wav --transcribe 7` on a repeating seven-voice test signal. The WAV contained 5,418.28 seconds of audio in 173,385,004 bytes. Headers, permissions and the start, middle and end checks passed. Processing took 487.2 seconds and produced seven microphone labels and 1,502 lines. This run started on the earlier recording implementation with an explicit count. It checks sustained capture and processing, independent of the separate Nemotron auto-count benchmark.

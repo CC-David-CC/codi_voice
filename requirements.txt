@@ -1,4 +1,5 @@
 # Use Ubuntu's system Python with its Gtk and PyGObject bindings.
 piper-tts==1.9.3
+onnxruntime==1.32.0
 sherpa-onnx==2.0.4
 websockets==16.1.1

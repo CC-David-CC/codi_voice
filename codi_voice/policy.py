@@ -22,6 +22,8 @@ CAPABILITIES = frozenset(
         "microphone",
         "computer_audio",
         "hands_free",
+        "voice_interrupt",
+        "talk_history",
         "global_shortcut",
         "dictionary",
         "learn_words",
@@ -133,6 +135,8 @@ def parse(raw):
         raise Invalid("Shared sessions support only optional microphone use and audit events.")
     if "microphone" not in allow and allow & {"computer_audio", "hands_free", "global_shortcut"}:
         raise Invalid("Audio capture features require microphone permission.")
+    if "voice_interrupt" in allow and "hands_free" not in allow:
+        raise Invalid("Voice interruption requires hands_free.")
     if "learn_words" in allow and "dictionary" not in allow:
         raise Invalid("Learning suggestions requires dictionary access.")
     if "undo_paste" in allow and "paste" not in allow:

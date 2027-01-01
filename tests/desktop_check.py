@@ -331,6 +331,9 @@ def main():
     activate(test)
     assert not w.hands.get_active()
     activate(w)
+    from tests import talk_ui
+
+    talk_ui.check(w, test, args.output, activate, pump, save_window)
     put(w.draft, "Example")
 
     def dismiss():

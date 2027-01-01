@@ -24,6 +24,7 @@ from codi_voice.paths import (
     HOME,
     MODELS,
     NEMO,
+    PCM,
     SEGMENTATION,
     TOOLS,
     prepare,
@@ -146,6 +147,52 @@ def build_env(stage, packages=()):
         )
     env["CMAKE_BUILD_PARALLEL_LEVEL"] = "4"
     return env, flags
+
+
+def build_pcm(*, offline=False):
+    """Build the small PulseAudio client that pins each stream to one target."""
+    private(PCM.parent)
+    source = ROOT / "tools/codi-pcm.c"
+    tag = hashlib.sha256(source.read_bytes()).hexdigest()
+    stamp = PCM.parent / "source.sha256"
+    if PCM.is_file() and not PCM.is_symlink() and stamp.is_file() and stamp.read_text().strip() == tag:
+        execute(PCM, "check")
+        return
+    with tempfile.TemporaryDirectory(dir=PCM.parent) as tmp:
+        stage = Path(tmp)
+        include = Path("/usr/include")
+        if not (include / "pulse/pulseaudio.h").exists():
+            if offline:
+                raise RuntimeError(
+                    "Update the sound client first with python3 tools/setup.py --audio-only."
+                )
+            execute("apt-get", "download", "libpulse-dev", cwd=stage)
+            [package] = stage.glob("libpulse-dev_*.deb")
+            execute("dpkg-deb", "-x", package, stage / "sdk")
+            include = stage / "sdk/usr/include"
+        binary = stage / "codi-pcm"
+        execute(
+            "cc",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fstack-protector-strong",
+            "-D_FORTIFY_SOURCE=3",
+            "-fPIE",
+            "-pie",
+            "-Wl,-z,relro,-z,now",
+            "-I" + str(include),
+            source,
+            "-l:libpulse.so.0",
+            "-o",
+            binary,
+        )
+        binary.chmod(0o700)
+        execute(binary, "check")
+        os.replace(binary, PCM)
+        write_private(stamp, tag + "\n")
 
 
 def build_nemo(archives):
@@ -350,7 +397,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, help="use verified local model and engine archives")
     parser.add_argument("--prepare-only", action="store_true", help="install dependencies only")
+    parser.add_argument("--audio-only", action="store_true", help="build the fixed-device sound client")
     parser.add_argument("--app-only", action="store_true", help="refresh an existing installation")
+    parser.add_argument(
+        "--speech-only",
+        action="store_true",
+        help="add verified LibriTTS voices and local speech detection to an existing install",
+    )
     args = parser.parse_args()
     if os.geteuid() == 0 or platform.machine() != "x86_64" or sys.platform != "linux":
         parser.error("Run as a regular user on x86-64 Linux.")
@@ -358,6 +411,20 @@ def main():
     prepare()
     for p in (MODELS, TOOLS, CACHE_FILES):
         private(p)
+    if args.audio_only:
+        if args.app_only or args.prepare_only or args.speech_only:
+            parser.error("Use --audio-only separately.")
+        build_pcm()
+        return
+    build_pcm(offline=args.app_only)
+    if args.speech_only:
+        if args.app_only or args.prepare_only:
+            parser.error("Use --speech-only separately.")
+        for entry in MANIFEST:
+            if entry[0].startswith("en_US-libritts-") or entry[0] == "silero_vad.onnx":
+                fetch(entry, args.artifacts)
+        print("Verified LibriTTS voices and local speech detection. Restart Codi Voice.")
+        return
     if not args.app_only:
         python_env()
         archives = {e[0]: fetch(e, args.artifacts) for e in MANIFEST}

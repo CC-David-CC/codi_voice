@@ -52,6 +52,10 @@ test "$(pactl get-default-sink)" = qa_output
 if [[ ${1:-} == --dictation ]]; then
     export CODI_TEST_INPUT=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"
+elif [[ ${1:-} == --devices ]]; then
+    "$py" -um tests.device_check
+elif [[ ${1:-} == --talk ]]; then
+    "$py" -um tests.talk_check
 elif [[ ${1:-} == --capture ]]; then
     shift
     "$py" -um tests.capture_check "$@"

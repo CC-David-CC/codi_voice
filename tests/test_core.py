@@ -26,8 +26,8 @@ class AudioTests(unittest.TestCase):
 
     def test_computer_audio_is_opt_in(self):
         with patch.object(audio.sp, "check_output", return_value="test\n") as sink:
-            self.assertEqual(audio.inputs(False), {audio.MIC: "@DEFAULT_SOURCE@"})
-            sink.assert_not_called()
+            self.assertEqual(audio.inputs(False), {audio.MIC: "test"})
+            sink.assert_called_once_with(["pactl", "get-default-source"], text=True, timeout=4)
             self.assertEqual(audio.inputs(True)[audio.PLAYBACK], "test.monitor")
 
     def test_cancel_before_start(self):

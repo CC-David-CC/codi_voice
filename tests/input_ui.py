@@ -150,6 +150,7 @@ def spoken(owner, root, output):
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     with (
         patch.object(paths, "MODELS", root / "models"),
+        patch.object(paths, "PCM", root / "engines" / "pulse" / "codi-pcm"),
         patch.object(paths, "WHISPER", root / "engines" / "whisper" / "whisper-cli"),
         patch.object(paths, "VOICE", root / "models" / paths.VOICE.name),
     ):

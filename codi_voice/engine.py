@@ -16,7 +16,7 @@ import wave
 from contextlib import closing
 from pathlib import Path
 
-from . import paths, policy
+from . import paths, policy, voices
 
 
 class Cancelled(Exception):
@@ -69,6 +69,45 @@ class UnixHTTP(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(str(self.path))
+
+
+def deltas(response, stop):
+    """Expose only user-visible content from a bounded local SSE response."""
+    total = 0
+    deadline = time.monotonic() + 180
+    while True:
+        check(stop)
+        if time.monotonic() > deadline:
+            raise TimeoutError("Local reply took too long.")
+        raw = response.readline(65537)
+        if not raw:
+            raise RuntimeError("The reply ended early.")
+        total += len(raw)
+        if len(raw) > 65536 or total > 4 * 1024 * 1024:
+            raise RuntimeError("The local reply was too large.")
+        raw = raw.strip()
+        if not raw or raw.startswith(b":"):
+            continue
+        if not raw.startswith(b"data:"):
+            raise RuntimeError("Unknown local response.")
+        payload = raw[5:].strip()
+        if payload == b"[DONE]":
+            return
+        event = json.loads(payload)
+        if not isinstance(event, dict) or "error" in event or not isinstance(event.get("choices"), list):
+            raise RuntimeError("The local reply failed.")
+        if not event["choices"]:
+            continue
+        choice = event["choices"][0]
+        if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
+            raise RuntimeError("Unknown local reply.")
+        content = choice["delta"].get("content")
+        if content is None or content == "":
+            continue
+        if not isinstance(content, str) or "\0" in content:
+            raise RuntimeError("Invalid response content.")
+        check(stop)
+        yield content
 
 
 class LocalModel:
@@ -164,7 +203,21 @@ class LocalModel:
         self.interrupt()
         raise RuntimeError("Local model did not start. Check the models with codi-voice --doctor.")
 
-    def complete(self, messages, stop, cpu=False, limit=384, schema=None):
+    def _stream(self, data, stop):
+        with closing(UnixHTTP(self.socket, 90)) as con:
+            con.request(
+                "POST",
+                "/v1/chat/completions",
+                body=json.dumps(data).encode(),
+                headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            )
+            response = con.getresponse()
+            if response.status != 200:
+                raise RuntimeError(f"Local model returned HTTP {response.status}.")
+            yield from deltas(response, stop)
+
+    def complete(self, messages, stop, cpu=False, limit=384, schema=None, *, on_text=None):
+        delivered = False
         for backend in ["cpu"] if cpu else ["vulkan", "cpu"]:
             try:
                 self._start(backend, stop)
@@ -174,24 +227,45 @@ class LocalModel:
                     "messages": messages,
                     "temperature": 0.1,
                     "max_tokens": limit,
-                    "stream": False,
+                    "stream": on_text is not None,
                 }
                 if schema:
                     data["response_format"] = {"type": "json_object", "schema": schema}
-                result = self._request("/v1/chat/completions", data)
+                if on_text is not None:
+                    fragments = []
+                    for text in self._stream(data, stop):
+                        delivered = True
+                        fragments.append(text)
+                        on_text(text)
+                    content = "".join(fragments).strip()
+                else:
+                    result = self._request("/v1/chat/completions", data)
+                    content = result["choices"][0]["message"].get("content", "").strip()
                 check(stop)
-                content = result["choices"][0]["message"].get("content", "").strip()
                 if not content:
                     raise RuntimeError("The local model returned an empty reply. Try a shorter question.")
                 return content
-            except (OSError, RuntimeError, http.client.HTTPException) as exc:
+            except (
+                OSError,
+                RuntimeError,
+                http.client.HTTPException,
+                ValueError,
+                AttributeError,
+                KeyError,
+                TypeError,
+                IndexError,
+            ) as exc:
                 check(stop)
+                if delivered:
+                    raise RuntimeError("Reply interrupted. The partial answer was not saved.") from exc
                 if backend == "cpu":
-                    raise RuntimeError(f"Local request failed. {exc}") from exc
+                    raise RuntimeError(
+                        "Local request failed. Try a shorter question or check the model files."
+                    ) from exc
                 self.interrupt()
         raise AssertionError("no inference backend")
 
-    def chat(self, question, history, stop, cpu=False, screenshot=None):
+    def chat(self, question, history, stop, cpu=False, screenshot=None, *, on_text=None):
         system = (
             "You are Codi Voice, a helpful local assistant. Answer concisely in plain spoken "
             "English without Markdown unless asked. Use the details the user provides. "
@@ -210,7 +284,7 @@ class LocalModel:
         if screenshot:
             content.append(image_part(screenshot))
         messages.append({"role": "user", "content": content})
-        return self.complete(messages, stop, cpu, limit=360)
+        return self.complete(messages, stop, cpu, limit=360, on_text=on_text)
 
     def minutes(self, transcript, stop, cpu=False, progress=None):
         chunks = split_text(transcript, 8200)
@@ -373,16 +447,31 @@ class Speaker:
     def __init__(self):
         self.voice = None
         self.device = ""
+        self.preset = voices.DEFAULT
+        self.speed = "1.0"
+        self.current = None
+
+    def configure(self, options):
+        self.device = options["output"]
+        self.preset = options["voice"]
+        self.speed = options["speed"]
 
     def synthesize(self, text, dest):
-        if self.voice is None:
-            from piper_tts import PiperVoice
+        from piper_tts import PiperVoice, SynthesisConfig
 
-            self.voice = PiperVoice.load(paths.VOICE)
+        model, speaker, scale = voices.resolve(self.preset, self.speed)
+        if self.voice is None or model != self.current:
+            self.voice = PiperVoice.load(model)
+            self.current = model
         with wave.open(dest if hasattr(dest, "write") else str(dest), "wb") as f:
-            self.voice.synthesize_wav(text, f)
+            self.voice.synthesize_wav(text, f, SynthesisConfig(speaker_id=speaker, length_scale=scale))
 
-    def speak(self, text, stop):
+    def speak(self, text, stop, *, on_audio=None, device=None):
+        from . import audio
+
+        check(stop)
+        if device is None:
+            device = audio.output_name(self.device, stop)
         plain = re.sub(r"\x60{3}.*?\x60{3}", "Code shown on screen.", text, flags=re.DOTALL)
         plain = re.sub(r"[*#_\x60]", "", plain)
         with os.fdopen(os.memfd_create("codi-speech", os.MFD_CLOEXEC), "w+b") as out:
@@ -393,20 +482,33 @@ class Speaker:
                 self.synthesize(fragment, out)
                 out.seek(0)
                 check(stop)
-                args = ["paplay"]
-                if self.device:
-                    args.append("--device=" + self.device)
+                with wave.open(out, "rb") as wav:
+                    rate, channels = wav.getframerate(), wav.getnchannels()
+                    if wav.getsampwidth() != 2:
+                        raise RuntimeError("Unexpected synthesized audio format.")
+                    start = out.tell()
+                    duration = wav.getnframes() / rate
+                    if not 0 < duration <= 120:
+                        raise RuntimeError("Unexpected voice output length.")
+                    if on_audio is not None:
+                        on_audio(audio.read_pcm(wav, 120))
+                check(stop)
+                # stdin is the anonymous WAV, positioned at its first PCM sample.
+                out.flush()
+                os.lseek(out.fileno(), start, os.SEEK_SET)
+                deadline = time.monotonic() + duration + 8
                 p = sp.Popen(
-                    args + [f"/proc/self/fd/{out.fileno()}"],
-                    pass_fds=(out.fileno(),),
-                    stdin=sp.DEVNULL,
+                    [paths.PCM, "play", device, str(rate), str(channels), "Speech"],
+                    stdin=out,
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                 )
                 try:
                     while p.poll() is None:
-                        stop.wait(0.08)
+                        stop.wait(0.04)
                         check(stop)
+                        if time.monotonic() > deadline:
+                            raise RuntimeError("Output stalled. Reconnect your audio device.")
                     if p.returncode:
                         raise RuntimeError("No audio output. Check the selected speaker.")
                 finally:

@@ -40,9 +40,10 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 ## P3 · Natural conversation
 
-- [ ] Adapt to room noise and handle echo. Allow speech to interrupt a spoken response.
-- [ ] Stream recognition and responses. Offer a choice of voices and speaking speed.
-- [ ] Keep local conversation context with a clear way to erase it. Recover from a disconnected Bluetooth headset.
+- [x] Adapt to room noise and handle echo. Allow speech to interrupt a spoken response.
+- [x] Stream recognition and responses. Offer a choice of voices and speaking speed.
+- [x] Keep optional local conversation context with Clear. Pin each stream to its selected device, preserve the other track on disconnect and offer refresh and reconnect.
+- [ ] Test noisy rooms, headsets with Bluetooth profile changes and speech interruption on the built-in handheld microphone with consenting users.
 
 ## P4 · Codex and QCodex
 

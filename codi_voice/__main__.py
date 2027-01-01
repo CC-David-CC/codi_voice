@@ -34,7 +34,10 @@ def doctor(probe=False):
         ok = p.is_file() and p.stat().st_size > 0
         success &= ok
         print("Ready  " if ok else "Missing", p.name)
-    for cmd in ("parec", "paplay", "pactl", "xprop"):
+    ok = paths.PCM.is_file() and not paths.PCM.is_symlink() and os.access(paths.PCM, os.X_OK)
+    success &= ok
+    print("Ready  " if ok else "Missing", paths.PCM.name)
+    for cmd in ("pactl", "xprop"):
         ok = bool(shutil.which(cmd))
         success &= ok
         print("Ready  " if ok else "Missing", cmd)
@@ -47,6 +50,22 @@ def doctor(probe=False):
 
         ok = meeting_asr.available()
         print("Ready  " if ok else "Invalid", paths.PARAKEET.name)
+        success &= ok
+    if paths.MULTIVOICE.exists() or paths.MULTIVOICE.with_suffix(".onnx.json").exists():
+        from . import voices
+
+        ok = voices.ready()
+        print("Ready  " if ok else "Invalid", paths.MULTIVOICE.name)
+        success &= ok
+    if paths.VAD.exists() or paths.VAD.is_symlink():
+        from .speech_gate import Detector
+
+        try:
+            Detector()
+            ok = True
+        except Exception:
+            ok = False
+        print("Ready  " if ok else "Invalid", paths.VAD.name)
         success &= ok
     if probe:
         from . import bridge

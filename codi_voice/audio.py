@@ -13,7 +13,6 @@ import time
 import wave
 from collections import deque
 from contextlib import ExitStack
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +20,8 @@ from . import archive, diarize, meeting_asr, paths, policy, speakers
 from .capture_state import RESERVE, Controls
 from .engine import check, terminate, transcribe
 from .speakers import stamp
+from .speech_gate import Turn
+from .speech_gate import VoiceGate as VoiceGate
 
 RATE = 16000
 WINDOW = 36
@@ -77,18 +78,7 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
             if left <= 0:
                 raise ValueError("Select a time before the end of the recording.")
             src.setpos(first)
-            cmd = [
-                "paplay",
-                "--raw",
-                "--format=s16le",
-                f"--rate={rate}",
-                f"--channels={channels}",
-                "--latency-msec=90",
-                "--client-name=Codi Voice",
-                "--stream-name=Recording",
-            ]
-            if device:
-                cmd.append("--device=" + device)
+            cmd = [paths.PCM, "play", output_name(device, stop), str(rate), str(channels), "Recording"]
             out = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL, bufsize=0)
             try:
                 fd = out.stdin.fileno()
@@ -96,9 +86,12 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
                 selector.register(fd, selectors.EVENT_WRITE)
                 pending = b""
                 began = time.monotonic()
+                deadline = began + left / rate + 8
                 last = 0
                 while left > 0 or pending:
                     check(stop)
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("Output stalled. Reconnect your audio device.")
                     if out.poll() is not None:
                         raise RuntimeError("The audio output stopped.")
                     if not selector.select(0.08):
@@ -119,6 +112,8 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
                 out.stdin.close()
                 while out.poll() is None:
                     check(stop)
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("Output stalled. Reconnect your audio device.")
                     stop.wait(0.07)
                 if out.returncode:
                     raise RuntimeError("Check the selected sound output.")
@@ -139,20 +134,6 @@ def level(pcm):
     return float(np.sqrt(np.mean(samples * samples))) / 32768
 
 
-@dataclass
-class VoiceGate:
-    # Only used while the hands-free switch is armed in the foreground.
-    threshold: float = 0.012
-    heard: float = 0
-    voiced: float = 0
-
-    def done(self, elapsed, rms, seconds):
-        if rms >= self.threshold:
-            self.heard = elapsed
-            self.voiced += seconds
-        return self.voiced > 0.18 and elapsed - self.heard > 1.35 or elapsed > 50
-
-
 def device_choices(kind):
     """Return the PulseAudio device names. A sink monitor is never an input choice."""
     if kind not in ("sources", "sinks"):
@@ -166,22 +147,44 @@ def device_choices(kind):
     return result
 
 
-def inputs(system_audio, microphone="", output=""):
+def available(kind, name, stop=None, notify=None):
+    """Allow a few seconds for an explicitly selected headset to reappear."""
+    label = "microphone" if kind == "sources" else "audio output"
+    warning = f"Selected {label} is unavailable. Reconnect it or change Settings."
+    deadline = time.monotonic() + 4
+    announced = False
+    while True:
+        if stop is not None:
+            check(stop)
+        if name in device_choices(kind):
+            return
+        if stop is None or time.monotonic() >= deadline:
+            raise RuntimeError(warning)
+        if notify and not announced:
+            notify(f"Waiting for your {label} to reconnect…")
+            announced = True
+        stop.wait(0.35)
+
+
+def output_name(device, stop=None, notify=None):
+    if device:
+        available("sinks", device, stop, notify)
+        return device
+    sink = sp.check_output(["pactl", "get-default-sink"], text=True, timeout=4).strip()
+    if not sink:
+        raise RuntimeError("Select an audio output in Settings.")
+    return sink
+
+
+def inputs(system_audio, microphone="", output="", *, stop=None, notify=None):
     policy.require("microphone")
     if system_audio:
         policy.require("computer_audio")
-    if not microphone and not policy.allowed("computer_audio"):
-        microphone = default_mic()
-    devices = {MIC: microphone or "@DEFAULT_SOURCE@"}
-    if microphone and microphone not in device_choices("sources"):
-        raise RuntimeError("Selected microphone is unavailable. Reconnect it or change Settings.")
+    if microphone:
+        available("sources", microphone, stop, notify)
+    devices = {MIC: microphone or default_mic()}
     if system_audio:
-        if output and output not in device_choices("sinks"):
-            raise RuntimeError("Selected audio output is unavailable. Reconnect it or change Settings.")
-        sink = output or sp.check_output(["pactl", "get-default-sink"], text=True, timeout=4).strip()
-        if not sink:
-            raise RuntimeError("Select an audio output before including computer sound.")
-        devices[PLAYBACK] = sink + ".monitor"
+        devices[PLAYBACK] = output_name(output, stop, notify) + ".monitor"
     return devices
 
 
@@ -198,6 +201,7 @@ def capture(
     controls=None,
     temporary_fd=None,
     preview=None,
+    turn=None,
 ):
     """The UI explicitly arms each capture. Keep audio separate from speakers."""
     policy.require("microphone")
@@ -212,11 +216,12 @@ def capture(
         raise PermissionError("Shared mode cannot save recordings.")
     if temporary and (folder is not None or meeting or hands_free or set(devices) != {MIC}):
         raise ValueError("Use just the microphone for a temporary turn.")
-    if hands_free and meeting:
+    if (hands_free and (meeting or set(devices) != {MIC})) or (turn is not None and not hands_free):
         raise ValueError("Hands-free listening is only available in Talk.")
+    if hands_free and turn is None:
+        turn = Turn(notify=notify)
     streams = {}
     channels = {}
-    gate = VoiceGate()
     limit = 30 if temporary else MEETING_LIMIT if meeting else 180
     flush_at = 2.0
     controls = controls or Controls()
@@ -244,17 +249,7 @@ def capture(
             output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
             output.writeframes(b"")
             proc = sp.Popen(
-                [
-                    "parec",
-                    "--raw",
-                    "--format=s16le",
-                    "--rate=16000",
-                    "--channels=1",
-                    "--latency-msec=70",
-                    "--device=" + device,
-                    "--client-name=Codi Voice",
-                    "--stream-name=" + label,
-                ],
+                [paths.PCM, "record", device, str(RATE), "1", label],
                 stdin=sp.DEVNULL,
                 stdout=sp.PIPE,
                 stderr=sp.DEVNULL,
@@ -332,13 +327,15 @@ def capture(
                 if not block:
                     continue
                 output.writeframesraw(block)
-                if label == MIC and preview is not None:
-                    preview.feed(block)
+                if label == MIC:
+                    if turn is not None:
+                        if turn.feed(block, preview):
+                            finish.set()
+                    elif preview is not None:
+                        preview.feed(block)
                 rms = level(block)
                 controls.health[label].sample(elapsed, rms, block)
                 peaks[label] = max(peaks.get(label, 0.0), rms)
-                if hands_free and gate.done(elapsed, rms, len(block) / (2 * RATE)):
-                    finish.set()
             for name in tuple(alive):
                 if controls.health[name].stalled(elapsed):
                     lost(name, "stalled")
@@ -350,8 +347,6 @@ def capture(
                 meter(stamp(controls.position), {k: min(1.0, peaks.get(k, 0.0) * 9) for k in alive})
                 last = elapsed
                 peaks.clear()
-            if hands_free and gate.voiced < 0.18 and elapsed > 14:
-                raise ValueError("No voice detected. Listening stopped.")
         check(stop)
     return streams
 

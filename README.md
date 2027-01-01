@@ -28,7 +28,17 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 
 **F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** exports a text file. Meeting projects save locally as you work. Use **New** to start a separate meeting.
 
-Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Hands-free conversation alternates listening and speaking. Screen mode uses individual snapshots.
+Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Screen mode uses individual snapshots.
+
+## Talk and listen
+
+![Touch controls during a simulated interruption](docs/talk.png)
+
+Tap **Speak** or type a question. The local answer appears as it is generated. Codi can read the first sentence while it writes the next one. **Interrupt** stops the spoken reply. **Stop** or **Esc** ends the operation. Pick one of six English voice presets and a rate between 0.75× and 1.5× in **Settings → Audio**. Use **Preview voice** to check the selected output before saving.
+
+- **Hands-free turns** listens again after Codi finishes speaking. It uses a local speech detector, with adaptive sound levels as a fallback. It stops after about 14 seconds without speech and caps each spoken turn at about 50 seconds. Switching away disarms it.
+- **Interrupt by voice** is a separate choice for the current hands-free session. **The mic stays on during replies and saves the original audio.** Codi uses its own synthesized speech to filter echoes from the recognition input. This feature needs the speech pack. It can miss soft speech or mistake other people and loud reflections for the speaker. Try a headset or tap **Interrupt**. Personal recording retention still applies.
+- **Remember my last 12 local Talk exchanges** is off by default. When enabled, new completed local questions and answers are saved as plain text in `~/.local/share/codi-voice/talk.json`. Codi uses up to four preceding local exchanges for context. Other assistants, Screen and unfinished answers stay out of this file. **Clear** in Talk removes the saved text and current conversation. Turning the option off removes saved text and leaves the visible session open. Audio has its own controls.
 
 ## Dictate and correct
 
@@ -61,7 +71,7 @@ Start Codi while your editor is active or enable the optional hold shortcut belo
 
 ## Record a meeting
 
-**Settings → Audio** lets you choose a microphone and output, including a connected headset. Use the same output as the call. With computer sound on, Codi shows a separate meter for each source. Check both meters before relying on the recording. A quiet room, a muted microphone and a long pause can all produce a silence warning.
+**Settings → Audio** lets you choose a microphone and output, including a connected headset. Use the same output as the call. **Refresh devices** checks reconnected headsets while keeping your selection. Codi waits up to four seconds at startup for a named device to return. If a device disappears during a take, the affected stream stops. Check Recordings and start another take when ready. The other track can continue. The OS controls which physical endpoints sit behind an audio device. With computer sound on, Codi shows a separate meter for each source. Check both meters before relying on the recording. A quiet room, a muted microphone and a long pause can all produce a silence warning.
 
 1. Get permission from everyone first. Plug in for long sessions and avoid suspending the computer. Before an important session, record a short test and listen to the quietest person from their actual seat.
 2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the selected output, including other apps and notifications. Headphones help keep playback out of the microphone.
@@ -115,7 +125,7 @@ Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 ```bash
 sudo apt-get install git curl build-essential cmake ninja-build python3 python3-gi \
   python3-cairo python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
-  x11-utils libxtst6 pulseaudio-utils libvulkan1 mesa-vulkan-drivers \
+  x11-utils libxtst6 pulseaudio-utils libpulse-dev libvulkan1 mesa-vulkan-drivers \
   gir1.2-vte-2.91 gir1.2-atspi-2.0 libxcb1 openssh-client
 git clone https://github.com/CC-David-CC/codi_voice.git
 cd codi_voice
@@ -124,6 +134,8 @@ python3 tools/setup.py
 ```
 
 Run setup as your regular user. It creates an app-specific Python environment, checks downloads against [SHA-256 digests](tools/artifacts.json), builds Whisper and [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) for this CPU and Vulkan, and stages English OCR from Ubuntu packages. It uses the configured Ubuntu package sources to download missing build tools and OCR packages without installing them system-wide. The first setup requires network access.
+
+Upgrading an existing 0.8 installation with the standard Python runtime? Run `python3 tools/setup.py --speech-only` first to build the fixed-device audio client and install verified speech detection and voices. This uses the Ubuntu `libpulse-dev` headers, downloading the development package into a temporary directory if needed. For just the sound client, run `python3 tools/setup.py --audio-only`. The full setup includes both. Use the full setup for Python dependency changes.
 
 To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 or 0.2 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
 
@@ -199,10 +211,10 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. The paste shortcut never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
-- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
+- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
 
 ## Components
 
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles speech, [llama.cpp](https://github.com/ggml-org/llama.cpp) runs [Qwen3.5 4B](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), [Piper](https://github.com/OHF-Voice/piper1-gpl) uses the [LJSpeech medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium), and [Tesseract](https://github.com/tesseract-ocr/tesseract) checks control labels. [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/speaker-diarization/index.html) uses [pyannote segmentation](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) and [WeSpeaker embeddings](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) locally. Their respective licenses apply. Model weights and third-party runtime binaries are downloaded during installation.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) handles speech, [llama.cpp](https://github.com/ggml-org/llama.cpp) runs [Qwen3.5 4B](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), [Piper](https://github.com/OHF-Voice/piper1-gpl) uses the [LJSpeech medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium), and [Tesseract](https://github.com/tesseract-ocr/tesseract) checks control labels. [sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/speaker-diarization/index.html) uses [pyannote segmentation](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) and [WeSpeaker embeddings](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) locally. The additional Piper presets use [LibriTTS high](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/libritts/high/MODEL_CARD), trained on [LibriTTS by Heiga Zen and colleagues](https://www.openslr.org/60/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Silero VAD](https://github.com/snakers4/silero-vad/tree/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01) handles speech activity locally. Their respective licenses apply. Model weights and third-party runtime binaries are downloaded during installation.
 
 See [validation and benchmarks](docs/validation.md) for test commands, measured timings and known limits.

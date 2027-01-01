@@ -10,14 +10,14 @@ import wave
 from . import audio, engine, policy
 
 
-def decode(pcm, stop, *, cpu, prompt):
+def decode(pcm, stop, *, cpu, prompt, quick=True):
     """Send a complete short WAV through an anonymous descriptor."""
     with os.fdopen(os.memfd_create("codi-partial", os.MFD_CLOEXEC), "w+b") as buf:
         with wave.open(buf, "wb") as wav:
             wav.setparams((1, 2, audio.RATE, 0, "NONE", "pcm"))
             wav.writeframes(pcm)
         buf.seek(0)
-        return engine.transcribe(buf.fileno(), stop, cpu=cpu, quick=True, prompt=prompt)
+        return engine.transcribe(buf.fileno(), stop, cpu=cpu, quick=quick, prompt=prompt)
 
 
 class Preview:
