@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 from . import audio, projects, speakers
 from .ui_parts import add, column, dialog, label, put, read, row
@@ -22,8 +22,7 @@ class SpeakerNames:
         self.time_tag = buf.create_tag("time-link", foreground="#325d78", underline=Pango.Underline.SINGLE)
         buf.connect("changed", self.schedule)
         buf.connect("delete-range", self.deleting)
-        self.view.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK)
-        self.view.connect("button-release-event", self.tap)
+        self.view.tap_action = self.tap
 
     def deleting(self, buf, start, end):
         # A mark whose bracket is deleted must not move to the next utterance.
@@ -119,30 +118,24 @@ class SpeakerNames:
                 buf.apply_tag(self.time_tag, buf.get_iter_at_offset(start), buf.get_iter_at_offset(end))
         return False
 
-    def tap(self, view, event):
+    def tap(self, view, pos):
+        if self.owner.busy or self.owner.mode != "Meeting":
+            return False
         buf = view.get_buffer()
-        if event.button != 1 or self.owner.busy or self.owner.mode != "Meeting" or buf.get_has_selection():
-            return False
-        kind = view.get_window_type(event.window)
-        if kind != Gtk.TextWindowType.TEXT:
-            return False
-        x, y = view.window_to_buffer_coords(kind, int(event.x), int(event.y))
-        exact, pos = view.get_iter_at_location(x, y)
-        if not exact:
-            return False
         start = buf.get_iter_at_line(pos.get_line())
         end = start.copy()
         end.forward_to_line_end()
         line = buf.get_text(start, end, True)
         match = speakers.HEADER.match(line)
         if match and match.start("label") <= pos.get_line_offset() < match.end("label"):
-            # Allow GtkTextView to finish its click before moving focus to a dialog.
             GLib.idle_add(self.edit, start.get_offset())
+            return True
         elif (timed := speakers.TIMED.match(line)) and timed.start(
             "time"
         ) <= pos.get_line_offset() < timed.end("time"):
             keys = self.bindings()
             GLib.idle_add(self.preview, self.linked(timed, {0: keys.get(start.get_offset())}))
+            return True
         return False
 
     def edit(self, offset=None):

@@ -33,6 +33,8 @@ Storage tests reopen the private database, replay a checkpoint after interruptio
 
 The touchscreen check leaves the pointer over **Read aloud** for 950 ms. The description must be available to accessibility tools and no tooltip window may appear. Codi uses accessibility descriptions in place of hover popups throughout the app.
 
+The swipe test sends real X11 button and motion events on a disposable display. It checks scrolling, selection mode, selective copy and tap-to-play. It exercises the pointer compatibility path. The built-in digitizer still needs a hands-on check. The window picker must return the exact chosen X11 window and attach the image to the local question. Set `CODI_TEST_LOCAL_MODEL="$app"` on the GUI command to run that interaction through the installed model. The Ally's Qwen read the correct owner and build number. In a separate, authorized live test, the QCodex account also read both fields in a synthetic window. The automated suite sends no requests to a hosted model.
+
 ## Assistant bridge
 
 With bubblewrap and a compatible native app-server binary, run the loopback checks once per installed runtime.

@@ -6,7 +6,7 @@ import json
 import sqlite3
 import time
 
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 from . import audio, evidence, projects
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
@@ -21,24 +21,16 @@ def attach_evidence(w):
     buf = view.get_buffer()
     w.evidence_tag = buf.create_tag("play-quote", foreground="#12593c", underline=Pango.Underline.SINGLE)
 
-    def tap(widget, event):
-        if event.button != 1 or w.mode != "Meeting" or w.busy or buf.get_has_selection():
+    def tap(widget, pos):
+        if w.mode != "Meeting" or w.busy:
             return False
-        kind = widget.get_window_type(event.window)
-        if kind != Gtk.TextWindowType.TEXT:
-            return False
-        exact, pos = widget.get_iter_at_location(
-            *widget.window_to_buffer_coords(kind, int(event.x), int(event.y))
-        )
-        if exact:
-            for item in w.meetings.evidence:
-                if item["start"] <= pos.get_offset() < item["end"]:
-                    GLib.idle_add(replay, w, item)
-                    break
+        for item in w.meetings.evidence:
+            if item["start"] <= pos.get_offset() < item["end"]:
+                GLib.idle_add(replay, w, item)
+                return True
         return False
 
-    view.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK)
-    view.connect("button-release-event", tap)
+    view.tap_action = tap
 
 
 def highlight(w):

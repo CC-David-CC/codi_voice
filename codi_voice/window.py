@@ -20,6 +20,7 @@ from . import (
     paths,
     preferences,
     projects,
+    screen_view,
     speakers,
 )
 from .chat_view import ChatView
@@ -61,7 +62,7 @@ MODES = {
         "video-display-symbolic",
         "Ask about a window",
         "What would you like to know or find?",
-        "Capture one window, then ask about it by voice or text.",
+        "Choose an open window. Check its preview, then ask by voice or text.",
     ),
     "Meeting": (
         "x-office-document-symbolic",
@@ -131,6 +132,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.badge = add(head, label("On device", "badge"))
         self.badge.set_valign(Gtk.Align.CENTER)
         add(head, label(""), True)
+        self.select_text = add(
+            head,
+            button(
+                "Select text", self.selection_mode, "edit-select-all-symbolic", "select-text", toggle=True
+            ),
+        )
         self.external = add(head, button("Ask QCodex", self.external_dialog, "go-next-symbolic"))
         self.chat_new = add(
             head, button("New chat", lambda: self.chat.new(), "list-add-symbolic", "primary")
@@ -193,7 +200,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.record_controls, button("Bookmark", self.bookmark, "bookmark-new-symbolic"), True
         )
         self.capture_button = add(
-            panel, button("Capture window", self.capture_window, "camera-photo-symbolic")
+            panel, button("Choose window", self.capture_window, "camera-photo-symbolic")
         )
         self.hands = add(panel, Gtk.CheckButton(label="Hands-free turns"))
         self.hands.get_accessible().set_description("Listen again after a local reply. Stop with Escape.")
@@ -336,6 +343,20 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.status.set_text(text)
         self.status.get_accessible().set_description(text)
 
+    def selection_mode(self):
+        active = self.select_text.get_active()
+        self.select_text.set_label("Done selecting" if active else "Select text")
+        self.info(
+            "Drag to select text. Tap Done selecting to scroll again."
+            if active
+            else "Swipe to scroll. Tap a link to open it."
+        )
+        if not active:
+            for view in (self.draft, self.result, self.chat.draft, self.chat.transcript):
+                buf = view.get_buffer()
+                if buf.get_has_selection():
+                    buf.place_cursor(buf.get_iter_at_mark(buf.get_insert()))
+
     def editing(self, *_):
         if not hasattr(self, "primary") or self._choosing:
             return
@@ -402,6 +423,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if not initial and self.mode == mode:
             self._choosing = False
             return
+        self.select_text.set_active(False)
         self.drafts[self.mode] = read(self.draft)
         if self.mode == "Meeting":
             if not self.meetings.flush():
@@ -472,6 +494,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 else "Saving microphone audio."
             )
         self.subtext.set_text(sub)
+        if mode == "Screen" and self.frame:
+            self.subtext.set_text(
+                f"Snapshot of {self.frame.target.app}. Choose again after the screen changes."
+            )
         self.prompt.set_text(hint)
         self.draft.get_accessible().set_description(hint)
         self.kicker.set_text(
@@ -503,12 +529,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
             caption.set_visible(dual)
         self.cancel.set_visible(self.busy)
         self.hint.set_visible(not self.busy)
-        self.replay.set_visible(mode != "Screen")
-        self.capture_button.set_label("Recapture" if self.frame else "Capture window")
+        self.replay.set_visible(True)
+        self.capture_button.set_label("Change or recapture" if self.frame else "Choose window")
         self.primary.set_label(
             {
                 "Dictate": "Paste back",
-                "Screen": "Ask locally",
+                "Screen": "Ask locally" if self.frame else "Choose and ask",
                 "Talk": "Ask locally",
                 "Meeting": "Make notes",
             }[mode]
@@ -660,6 +686,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             (self.chat.mic if self.mode == "Chats" else self.mic).set_sensitive(False)
             return
         if self.busy:
+            return
+        if self.mode == "Screen" and not self.frame:
+            self.capture_window(self.toggle_mic)
             return
         if self.mode == "Meeting" and not confirm(
             self,
@@ -850,6 +879,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.ask_local()
 
     def ask_local(self):
+        if self.mode == "Screen" and not self.frame:
+            self.capture_window(self.ask_local)
+            return
         question = read(self.draft).strip() or "Summarize this window and explain the visible controls."
         frame = self.frame.png() if self.frame else None
         history = [(q, a) for q, who, a in self.dialogue[self.mode] if who == "Codi"]
@@ -867,8 +899,18 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         self.run_job("Reading the window locally…" if frame else "Thinking on this device…", work, done)
 
+    def selected_text(self):
+        for view in (self.draft, self.result):
+            if not view.is_visible():
+                continue
+            buf = view.get_buffer()
+            selected = buf.get_selection_bounds()
+            if selected:
+                return buf.get_text(*selected, False)
+        return ""
+
     def read_aloud(self, *, continue_turns=False):
-        text = self.last_reply() or read(self.draft)
+        text = self.selected_text() or self.last_reply() or read(self.draft)
         if not text.strip():
             return
 
@@ -905,6 +947,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         text = self.last_reply() or read(self.draft)
         if self.mode == "Dictate":
             text = read(self.draft) or self.last_reply()
+        text = self.selected_text() or text
         if text.strip():
             desktop.copy(text)
             self.info("Copied to the system clipboard.")
@@ -989,22 +1032,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         self.show_other(430, paste)
 
-    def capture_window(self):
-        def snap():
-            self.frame = desktop.capture(self.get_window().get_xid())
-            self.point = None
-            self.dialogue["Screen"].clear()
-            self.info(f"Captured {self.frame.target.app}. Tap the preview to select a point.")
-
-        if not confirm(
-            self,
-            "Capture a window",
-            "Codi will hide for three seconds. Bring the window you want to the front. "
-            "Only its visible area will be captured. Avoid passwords and private messages.",
-            "Capture in 3 s",
-        ):
-            return
-        self.show_other(3000, snap)
+    def capture_window(self, then=None):
+        screen_view.choose(self, then)
 
     def find_point(self):
         if not self.frame:
@@ -1108,6 +1137,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def external_dialog(self):
         if self.busy:
             return
+        if self.mode == "Screen" and not self.frame:
+            self.capture_window(self.external_dialog)
+            return
         question = self.current_question()
         if not question and self.frame:
             question = "Explain this window and identify the next step."
@@ -1132,13 +1164,17 @@ class VoiceWindow(Gtk.ApplicationWindow):
         put(draft, question)
         attach = Gtk.CheckButton(label="Include the current window image")
         if self.frame:
-            attach.set_label(f"Include the captured image of {self.frame.target.app}")
+            attach.set_label(f"Share the snapshot of {self.frame.target.app} with this request")
             add(body, attach)
 
         def edited(*_):
-            submit.set_sensitive(bool(read(draft).strip()))
+            submit.set_sensitive(bool(read(draft).strip()) and (not self.frame or attach.get_active()))
+            if self.frame:
+                submit.set_label("Send with image" if attach.get_active() else "Check image to send")
 
         draft.get_buffer().connect("changed", edited)
+        attach.connect("toggled", edited)
+        edited()
         dlg.show_all()
         confirmed = dlg.run() == Gtk.ResponseType.OK
         text, product = read(draft).strip(), menu.get_active_id()

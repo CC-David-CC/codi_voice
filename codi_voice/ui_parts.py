@@ -80,6 +80,8 @@ def pad(widget, n):
 
 
 def editor(placeholder="", editable=True, style=""):
+    from .touch import text_scroll
+
     overlay = Gtk.Overlay()
     scroll = Gtk.ScrolledWindow()
     scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -99,6 +101,7 @@ def editor(placeholder="", editable=True, style=""):
         scroll.set_name("entry")
         text.set_name("draft")
     scroll.add(text)
+    text_scroll(text, scroll)
     overlay.add(scroll)
     note = label(placeholder, "placeholder", wrap=True)
     note.set_valign(Gtk.Align.START)

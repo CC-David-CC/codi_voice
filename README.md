@@ -16,9 +16,13 @@ Open **Office → Codi Voice**. Opening the app leaves the microphone off.
 | --- | --- |
 | **Dictate** | Tap **Start dictation**, wait for **Listening**, speak and tap **Finish**. Edit the draft, then copy it or review a paste into the previous app. |
 | **Talk** | Ask aloud or type a question. Turn on **Hands-free turns** to listen again after each spoken reply. Switching away disarms hands-free mode. |
-| **Screen** | Choose **Capture window** and bring an app forward within three seconds. Ask about the preview. Use **Mark control** to locate a button or tap the preview to select a point yourself. |
+| **Screen** | Tap **Choose window**, select the app and check the preview. Type or dictate a question. **Change or recapture** updates the snapshot. Use **Mark control** to locate a button or tap the preview to select a point yourself. |
 | **Meeting** | With everyone's permission, record the microphone and optionally the computer's playback. You can also open a 16-bit mono or stereo PCM WAV or paste text. Tap a speaker to name them and a time to hear the original audio. |
 | **Chats** | Select QCodex or Codex, open a saved chat or start a new one. Listen to a reply or dictate a message, then review it before sending. |
+
+Swipe vertically over text to scroll. Tap **Select text** before dragging to highlight a passage for **Copy** or **Read aloud**. Choose **Done selecting** to go back to scrolling. A stationary tap still places the cursor, opens a speaker or plays a linked excerpt.
+
+![Codi reading the build number and owner from a disposable test window on the Ally](docs/screen.png)
 
 **F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** exports a text file. Meeting projects save locally as you work. Use **New** to start a separate meeting.
 
@@ -115,7 +119,7 @@ Open **Chats**, choose a server, then use **Recent**, **Archived**, title search
 
 ### One-off requests and setup
 
-Choose **Ask QCodex**, review or edit the text, choose the account, then tap **Send once**. To share a captured image you must also check the attachment box. The request uses the selected account's model, usage limits and data policy. Codi sends no audio or prior conversation as part of that request. The assistant runtime may include its own instructions and metadata.
+Choose **Ask QCodex**, review or edit the text, choose the account, then tap **Send once**. In **Screen**, review the snapshot, check the image sharing box and tap **Send with image**. The local **Ask locally** button keeps it on this device. The request uses the selected account's model, usage limits and data policy. Codi sends no audio or prior conversation as part of that request. The assistant runtime may include its own instructions and metadata.
 
 The bridge uses the [Codex app server](https://learn.chatgpt.com/docs/app-server) protocol with two independent local Unix sockets. The tested runtimes are version 0.179.0. Sign in using the relevant launcher first.
 
@@ -131,7 +135,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 ## Privacy and limitations
 
 - Local speech, vision and notes run on this computer. The local model listens on a private Unix socket and sleeps after two minutes idle. Codi installs no login service.
-- Capture reads the visible rectangle of the foreground window. Overlays and notifications inside it can appear in the image. Keep sensitive material out of view. Review the image before sending. Leaving Screen clears its snapshot and conversation.
+- Capture brings the chosen app forward, checks its identity and reads its visible rectangle. A missed focus change stops capture. Overlays and notifications inside it can appear in the image. Keep sensitive material out of view. Review the image before sending. Leaving Screen clears its snapshot and conversation.
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. Codi never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.

@@ -59,6 +59,11 @@ def active(own=None) -> Target:
     xid = int(match[0], 16)
     if not xid or xid == own:
         raise RuntimeError("Select a different app window first.")
+    return inspect_window(xid)
+
+
+def inspect_window(xid):
+    d = Gdk.Display.get_default()
     w = GdkX11.X11Window.foreign_new_for_display(d, xid)
     if w is None or not w.is_viewable():
         raise RuntimeError("The active window is unavailable.")
@@ -79,6 +84,38 @@ def active(own=None) -> Target:
     return Target(xid, pid[1] if pid else "", classes[-1][:35], (x1, y1, x2 - x1, y2 - y1))
 
 
+def windows(own):
+    """List eligible windows on the current desktop without capturing any pixels."""
+    if not isinstance(Gdk.Display.get_default(), GdkX11.X11Display):
+        raise RuntimeError("Choose an X11 desktop for window capture.")
+    choices = []
+    for win in reversed(Gdk.Screen.get_default().get_window_stack() or []):
+        xid = win.get_xid()
+        if xid == own or not win.is_viewable():
+            continue
+        if win.get_type_hint() not in (Gdk.WindowTypeHint.NORMAL, Gdk.WindowTypeHint.DIALOG):
+            continue
+        try:
+            target = inspect_window(xid)
+            title = properties("-id", str(xid), "_NET_WM_NAME").partition(" = ")[2]
+            choices.append((target, single_line(title).strip('"')[:180] or target.app))
+        except RuntimeError, OSError, subprocess.SubprocessError:
+            continue
+    return choices
+
+
+def bring_forward(target):
+    """Focus only the exact selected window. Never simulate a click to focus."""
+    current = inspect_window(target.xid)
+    if current.owner != target.owner or current.app != target.app:
+        raise RuntimeError("The selected window changed. Choose it again.")
+    w = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), target.xid)
+    if w is None or not w.is_viewable():
+        raise RuntimeError("That window closed. Pick another window.")
+    w.focus(Gtk.get_current_event_time() or Gdk.CURRENT_TIME)
+    Gdk.Display.get_default().flush()
+
+
 @dataclass
 class Frame:
     target: Target
@@ -91,8 +128,10 @@ class Frame:
         return bytes(data)
 
 
-def capture(own=None):
+def capture(own=None, *, expected=None):
     target = active(own)
+    if expected is not None and target != expected:
+        raise RuntimeError("The selected window lost focus. Choose it again.")
     src = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), *target.bounds)
     if not src or active(own) != target:
         raise RuntimeError("Window changed during capture. Try again.")

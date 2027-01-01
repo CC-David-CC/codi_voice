@@ -16,7 +16,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 from codi_voice import bridge, desktop, paths, speakers
 from codi_voice.ui_parts import put, read, setup_styles
 from codi_voice.window import VoiceWindow
-from tests import chat_ui, recording_ui
+from tests import chat_ui, interaction_ui, recording_ui
 
 
 def pump(seconds=0.27):
@@ -249,6 +249,9 @@ def main():
         assert read(w.draft) == "Retry"
         w.clear()
     print("Successive pastes start fresh and failed paste preserves draft")
+    interaction_ui.touch(w, pump)
+    interaction_ui.choose_window(w, test, args.output, pump, save_window)
+    park_pointer()
 
     def show_settings():
         for dlg in Gtk.Window.list_toplevels():

@@ -19,6 +19,11 @@ button#primary label, button#primary image { color: #fffef6; }
 button#primary:hover {background:#216c56;}
 button#plain {background: transparent;}
 button#plain:hover {background:#e1e8df;}
+button#select-text {background:transparent;}
+button#select-text:checked {background:#155342;}
+button#select-text:checked label,button#select-text:checked image {color:#fff;}
+scrollbar.vertical slider {min-width:11px;min-height:52px;border-radius:12px;background:#82a397;}
+scrollbar.vertical slider:hover {min-width:17px;background:#4e8270;}
 button#risk {background:#bd422d;}
 button#risk label {color:white;}
 #tabs {background:#e2e8df; border-radius:22px; padding:5px;}
