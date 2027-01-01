@@ -202,6 +202,18 @@ Work checks up to 90 recent conversations and 180 additional loaded or selected 
 
 **Stop task** requires a separate confirmation, even after a voice request. Check the computer, provider, project and turn. Codi checks again before requesting an interruption. It never retries automatically. If the connection drops, refresh before doing anything else. Stopping does not undo edits, roll back external actions or guarantee that subprocesses have stopped.
 
+### Review an action
+
+1. Keep Codi open after sending from **Transcript**. If the server asks to run a command or change files, open the chat and tap **Review request**. You can also find it in **Work → Waiting**.
+2. Check the computer and SSH destination, project, conversation and actual command or file changes. A command can run outside the project sandbox and have effects beyond the text shown. Confirm the destination and the entire action only after reading to the end.
+3. Choose **Approve once**, **Decline** or **Later**. Some servers offer **Cancel turn** instead of declining a single action. That requires another confirmation. Later leaves the request pending while the connection lasts. Voice input cannot approve anything.
+
+![Reviewing a request to add a test file on a disposable desktop](docs/approval.png)
+
+Codi can handle supported requests on up to eight saved turns it started in Transcript. It rechecks the active turn before sending a single decision. Incomplete changes, unsupported environments, nested prompts, broader grants and permanent policy changes are outside this review flow. The server can perform actions without prompting according to its own policy. Guidance sent to a running turn does not transfer ownership of approvals.
+
+Use **Review in terminal** for the embedded terminal's own prompts. A prompt started by another client may need that original client. Closing Codi or losing a connection can leave a job waiting or unanswered. Check the original client and the job's current state before retrying.
+
 ### Another computer
 
 On the client, install the native runtime for the account you want to use. Sign in on the target machine. Verify key-based SSH with a trusted host key and Python 3 there. Open the computer picker, tap **Add server**, enter a friendly name and SSH alias or `user@host`, then **Check SSH → Test → Use selection**. **Test** checks both app servers without sending chat text. The alias, display name and folders stay in `~/.config/codi-voice/servers.json`. **Remove** forgets the entry in Codi and leaves SSH settings intact.

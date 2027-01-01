@@ -25,5 +25,5 @@ xvfb-run -a -s "-screen 0 ${CODI_QA_SCREEN:-1920x1000x24 -dpi 192} -nolisten tcp
         --setenv XAUTHORITY /tmp/test-cookie --setenv DISPLAY "$DISPLAY" --setenv GDK_BACKEND x11 \
         --setenv PATH /opt/venv/bin:/usr/bin:/bin --setenv CODI_QA 1 --setenv LANG C.UTF-8 \
         --setenv CODI_VTE_QA 1 --setenv GIO_USE_VFS local --setenv XDG_RUNTIME_DIR /tmp/voice-run \
-        dbus-run-session -- /opt/venv/bin/python -um tests.bridge_loopback
+        dbus-run-session -- env G_DEBUG=fatal-criticals /opt/venv/bin/python -um tests.bridge_loopback
 '

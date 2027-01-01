@@ -74,7 +74,7 @@ def open_work(pane):
             pane._rows()
         pane.archived = False
         pane._select_switches()
-        if draft:
+        if draft or kind == "review":
             pane.terminals.enabled = False
         if not any(item.key == chat.key for item in pane.entries):
             pane.entries.insert(0, page.chat)
@@ -95,8 +95,15 @@ def open_work(pane):
                 return
             put(pane.draft, (existing.rstrip() + "\n" if existing.strip() else "") + draft, end=True)
             pane.owner.info("Draft ready. Review the destination and text before sending.")
+        elif kind == "review":
+            if pane.request() is view.to_review and view.to_review:
+                pane.respond()
+            else:
+                pane.owner.info("That request closed or changed. Check the latest prompt.")
         elif page.chat.flags:
-            if pane.terminals.current:
+            if pane.request():
+                pane.owner.info("Use Review request to check the exact action.")
+            elif pane.native_prompt():
                 if not pane.terminals.enabled:
                     pane.terminals.toggle()
                 pane.owner.info("Use the original terminal prompt to review this request.")
@@ -125,6 +132,7 @@ class Work:
         self.stop = None
         self.finish = None
         self.action = None
+        self.to_review = None
         self.board = None
         self.chosen = pane.view.chat if pane.view and not pane.view.chat.archived else None
         self.report = None
@@ -235,7 +243,12 @@ class Work:
         try:
             if self.dlg.run() == Gtk.ResponseType.OK and self.accept.get_sensitive() and self.report:
                 draft = self.request.draft if self.request and self.request.kind == "draft" else ""
-                self.action = ("open", self.report.head, draft)
+                current = self.report.head
+                if not draft and self.available_request:
+                    self.to_review = self.available_request
+                    self.action = ("review", current, "")
+                else:
+                    self.action = ("open", current, draft)
             return self.action
         finally:
             self.close()
@@ -263,6 +276,9 @@ class Work:
         for key, b in self.buttons.items():
             b.set_active(bool(self.chosen and self.chosen.key == key))
         current = self.report.head if self.report else None
+        self.available_request = self.pane.inbox.pending(current.chat, current.turn) if current else None
+        if self.available_request and not (self.request and self.request.kind == "draft"):
+            self.accept.set_label("Review request")
         self.interrupt.set_visible(policy.allowed("agent_interrupt"))
         self.interrupt.set_sensitive(bool(idle and current and current.can_stop))
         followed = bool(current and self.pane.follows.has(current))
@@ -418,6 +434,8 @@ class Work:
             notice = "Read from this server. Tap Refresh to check for newer work."
             if result.chat.flags:
                 notice = "Use the original client to review approval or input requests."
+                if self.pane.inbox.pending(result.chat, result.turn):
+                    notice = "Review request opens the exact action in Chats. No decision has been sent."
             if request and request.kind == "draft":
                 if result.chat.child or result.chat.direct is False:
                     self.request = None

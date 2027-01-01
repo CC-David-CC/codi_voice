@@ -126,6 +126,7 @@ class Session:
         self.reply = Reply()
         self.events = []
         self.can_mark = False
+        self.event_sink = None
 
     def validate_scope(self, scope):
         if self.machine:
@@ -190,6 +191,8 @@ class Session:
         deadline = time.monotonic() + timeout
         while True:
             event = self.receive(deadline)
+            if self.event_sink and "method" in event and self.event_sink(event):
+                continue
             if "id" in event and "method" in event:
                 self.handle_tool(event)
             elif event.get("id") == self.counter:

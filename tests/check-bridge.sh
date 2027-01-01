@@ -12,4 +12,4 @@ exec bwrap --die-with-parent --new-session --unshare-net --unshare-pid --unshare
   --ro-bind "$PWD/codi_voice" /app/codi_voice --ro-bind "$PWD/tests" /app/tests \
   --chdir /app --clearenv --setenv HOME /home/tester --setenv USER tester \
   --setenv PATH /opt/venv/bin:/usr/bin:/bin --setenv CODI_QA 1 --setenv LANG C.UTF-8 \
-  --setenv XDG_RUNTIME_DIR /tmp/voice-run /opt/venv/bin/python -um tests.bridge_loopback
+  --setenv CODI_REVIEW_QA "${CODI_REVIEW_QA:-}" --setenv XDG_RUNTIME_DIR /tmp/voice-run /opt/venv/bin/python -um tests.bridge_loopback

@@ -154,3 +154,5 @@ button#chat-row #meta {font-weight:500; color:#395c50;}
 textview#work-report, textview#work-report text {background:#fffefa;border-radius:15px;font-size:22px;}
 .compact textview#work-report text {font-size:19px;}
 .compact button#chat-row {padding:6px 10px;}
+textview#review-detail, textview#review-detail text {background:#fffefa; border-radius:14px; font-family:"DejaVu Sans Mono",monospace; font-size:19px;}
+.compact textview#review-detail text {font-size:16px;}

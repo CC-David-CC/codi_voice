@@ -52,7 +52,8 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 - [x] Start with the two local app servers. Make it easy to name and test an additional host, keep account boundaries clear and show the destination on every review.
 - [x] Answer questions about active workers, failed tests, blocked projects and recorded changes. Read results aloud when the user asks to follow a job.
 - [x] Review a proposed instruction in the selected chat and stop a confirmed running turn with a fresh identity and status check.
-- [ ] Support approvals where the server permits them. Preserve the native client’s authority and show an explicit handoff when required.
+- [x] Review one-time commands and file changes on transcript turns Codi initiated. Preserve the native terminal's authority and return to it for its prompts.
+- [ ] Qualify additional prompt kinds and server versions. Support broader deployments only after confirming behavior across client and network failures.
 
 ## Choosing local models
 

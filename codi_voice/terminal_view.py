@@ -223,7 +223,13 @@ class TerminalBook:
             p.primary.set_visible(bool(live and read(p.draft).strip()))
             p.primary.set_label("Insert text")
             p.primary.set_sensitive(
-                bool(live and live.link.binding.attached and not w.busy and read(p.draft).strip())
+                bool(
+                    live
+                    and live.link.binding.attached
+                    and live.link.binding.input_version() is not None
+                    and not w.busy
+                    and read(p.draft).strip()
+                )
             )
             self.launch.set_sensitive(not w.busy and Vte is not None)
             self.launch.set_label("Resume terminal" if chat else f"Open {p.product} terminal")
@@ -424,6 +430,9 @@ class TerminalBook:
                 term.term.grab_focus()
             elif selected:
                 self.sync()
+        elif kind == "prompt" and selected and p.view and item == p.view.chat.id:
+            p.sync()
+            p.watch(immediate=True, force=True)
         elif kind == "changed" and selected and p.view and item == p.view.chat.id:
             if p.owner.mode == "Chats" and not p.owner.busy:
                 p.owner.info("Checking the latest turn…")
@@ -434,6 +443,10 @@ class TerminalBook:
         w = p.owner
         term = self.current
         if not term or not term.link.binding.attached or w.busy:
+            return
+        version = term.link.binding.input_version()
+        if version is None:
+            w.info("Answer the current terminal prompt first. Your draft is still here.")
             return
         dest = term.key
         dlg, body, _ = dialog(w, "Review terminal text", "Insert text", width=825, height=450)
@@ -468,6 +481,8 @@ class TerminalBook:
             or term.ended
             or self.current is not term
             or term.key != dest
+            or term.link.closed
+            or term.link.binding.input_version() != version
             or term.link.binding.attached.key != dest
         ):
             w.info("Terminal changed. Your draft is still here.")

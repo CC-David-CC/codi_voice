@@ -143,6 +143,9 @@ def exercise(product, home, requests):
             product,
             "review, insert without submit, send, reply, expand and switch within one thread",
         )
+        from tests import review_ui
+
+        review_ui.run(w, output, wait, response)
     finally:
         w.close()
         pump(0.4)

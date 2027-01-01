@@ -71,7 +71,7 @@ def check(w, output, pump, save_window):
             )
         return chats.History(chat, tuple(msgs), None, msgs[-1].turn_id, "completed")
 
-    def send(product, shown, text, **kwargs):
+    def send(product, _stop, _endpoint, shown, text, _scope):
         assert shown.chat.product == product and product == "QCodex"
         requests.append(text)
         return chats.Receipt(shown.chat, "2", False, "draft")
@@ -100,7 +100,7 @@ def check(w, output, pump, save_window):
         patch.object(bridge, "connect", connect),
         patch.object(chats, "list_chats", listing),
         patch.object(chats, "history", history),
-        patch.object(chats, "submit", send),
+        patch.object(w.chat.inbox, "submit", send),
         patch.object(w.speaker, "speak", lambda value, _stop: answers.append(value)),
     ):
         w.choose("Chats")

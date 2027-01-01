@@ -67,10 +67,17 @@ Use a UTF-8 JSON object of up to 16 KiB. Extra keys, duplicate keys, duplicate l
 | `agent_tasks` | Enables one-off and saved assistant instructions. Requires a provider. These can use project tools, account credits and networks. |
 | `agent_activity` | Enables Work for a permitted provider. Reads job status, assistant messages, file-change records and recent event data. That data can include sensitive commands and output. Supports local speech, including one-time completion announcements. |
 | `agent_interrupt` | Allows reviewed interruption of a single active turn, including turns started in another client. Requires `agent_tasks` and `agent_activity`. The example policies omit this capability. |
+| `agent_reviews` | Allows the user to approve a supported command or file change once on an active saved turn started through Transcript. Requires `agent_tasks` and `agent_activity`. A server's Cancel turn response also needs `agent_interrupt`. The example policies omit this capability. |
 | `share_image` | Enables the explicit one-off image checkbox. Requires screen and agent tasks. |
 | `terminal` | Embeds the native client with its own input, commands, permissions, login behavior and approvals. Requires agent tasks. |
 
 Each permission covers a Codi feature. In particular, disabling file dialogs, desktop paste, screen sharing or terminal embedding is not data loss prevention. Users can copy text, and an enabled agent can access other data and services through its own tools. Terminal input travels directly to the native client. Disable providers entirely when external inference is unacceptable. Keep local-only machines offline through independent network controls. An alias allowlist alone cannot constrain a user who controls the SSH client configuration.
+
+### Approval boundaries
+
+The server owns its tool policy. An account with permission to submit instructions may perform actions without a separate confirmation. The application review controls apply only to prompts the saved turn's own app-server connection receives. The native terminal controls its independent approvals. Limit terminal and task capabilities separately.
+
+In Transcript, only the active, matching command or file change can be approved once. A review cannot add a permanent rule or grant a working directory. Codi refuses to show an approval option for unrecognized or incomplete requests, including unrepresentable controls or oversized edits. The optional local audit stream records the category of attempted decisions. It cannot verify that the server actually executed the action. Monitor the server independently.
 
 ## Before production use
 

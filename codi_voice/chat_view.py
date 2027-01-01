@@ -6,7 +6,7 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import bridge, chats, desktop, policy, server_view, servers, work_view
+from . import bridge, chats, desktop, policy, review_view, reviews, server_view, servers, work_view
 from .follow import Follows
 from .terminal_view import TerminalBook, background
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row, style_button
@@ -35,6 +35,7 @@ class ChatView(Gtk.Box):
         self.machine = self.machines.current
         self.connections = {}
         self.follows = Follows(self)
+        self.inbox = reviews.Inbox(lambda chat, msg: GLib.idle_add(self.changed_request, chat, msg))
         self.archived = False
         self.search = ""
         self.entries = []
@@ -146,6 +147,8 @@ class ChatView(Gtk.Box):
         self.time.set_no_show_all(True)
         self.space = add(self.actions, label(""), True)
         self.clear_draft = add(self.actions, button("Clear", self.terminals.clear_draft, style="plain"))
+        self.answer = add(self.actions, button("Review request", self.respond, style="primary"))
+        self.answer.set_no_show_all(True)
         self.primary = add(
             self.actions, button("Review & send", self.review, "go-next-symbolic", "primary")
         )
@@ -190,9 +193,51 @@ class ChatView(Gtk.Box):
     def work(self):
         work_view.open_work(self)
 
+    def request(self):
+        if not self.view or self.archived or self.machines.error or self.owner.mode != "Chats":
+            return None
+        chat = self.view.chat
+        if chat.host != self.machine.key or chat.product != self.product or chat.archived:
+            return None
+        return self.inbox.pending(chat, self.view.last_id)
+
+    def native_prompt(self):
+        term = self.terminals.current
+        return bool(
+            term
+            and self.view
+            and not term.ended
+            and not term.link.closed
+            and term.link.binding.prompt(self.view.chat, self.view.last_id)
+        )
+
+    def changed_request(self, chat, message):
+        if self.owner.closing or self.owner.mode != "Chats" or self.machines.error:
+            return False
+        if (
+            chat.host != self.machine.key
+            or chat.product != self.product
+            or self.archived
+            or (self.machine.scope.selected and self.machine.scope.selected != chat.cwd)
+        ):
+            return False
+        if self.view and self.view.chat.key == chat.key:
+            self.sync()
+            if not self.reviewing:
+                self.watch(immediate=True, force=True)
+            if message and not self.owner.busy:
+                self.owner.info(message)
+        elif not self.owner.busy and message.startswith("Review requested"):
+            self.owner.info("Another chat needs review. Open Work and choose Waiting.")
+        return False
+
+    def respond(self):
+        review_view.respond(self)
+
     def close(self):
         self.cancel_watch()
         self.follows.close()
+        self.inbox.close()
         self.terminals.close()
         for conn in self.connections.values():
             background(conn.close)
@@ -464,7 +509,10 @@ class ChatView(Gtk.Box):
                 buf.insert_with_tags_by_name(buf.get_end_iter(), "   " + chats.when(m.timestamp), "when")
                 buf.insert(buf.get_end_iter(), "\n" + m.text)
         buf.place_cursor(buf.get_end_iter() if end else buf.get_start_iter())
-        self.transcript.scroll_to_mark(buf.get_insert(), 0, True, 0, 1 if end else 0)
+        if not self.terminals.enabled:
+            # Use an immediate adjustment after layout. An animated scroll to
+            # a mark can still be running when the terminal replaces the reader.
+            GLib.idle_add(self.position, self.view, end, priority=GLib.PRIORITY_LOW)
         self.hint.set_visible(not buf.get_char_count())
         self.placeholder.set_text(
             "Dictate or type a follow-up…" if chat else "Dictate or type a first message…"
@@ -483,6 +531,12 @@ class ChatView(Gtk.Box):
         self.notice.set_text(status)
         self.notice.get_accessible().set_description(status)
         self.sync()
+
+    def position(self, view, end):
+        if not self.owner.closing and self.view is view and self.transcript.get_mapped():
+            adj = self.transcript.get_vadjustment()
+            adj.set_value(adj.get_upper() if end else adj.get_lower())
+        return False
 
     def sync(self):
         if not hasattr(self, "primary"):
@@ -541,6 +595,21 @@ class ChatView(Gtk.Box):
             and not (self.waiting and not self.view.active)
         )
         self.terminals.sync()
+        shown = self.request()
+        native_prompt = bool(not self.terminals.enabled and self.native_prompt())
+        self.answer.set_visible(bool(shown or native_prompt))
+        self.answer.set_label("Review request" if shown else "Review in terminal")
+        self.answer.set_sensitive(bool(ready and not self.reviewing and (shown or native_prompt)))
+        terminal_waiting = (
+            self.terminals.current and self.terminals.current.link.binding.input_version() is None
+        )
+        if shown or native_prompt or terminal_waiting:
+            if not owner.recording:
+                self.mic.hide()
+            self.primary.hide()
+            self.primary.set_sensitive(False)
+            self.notice.set_text("Review the current request before sending more instructions.")
+            self.notice.get_accessible().set_description(self.notice.get_text())
         if not policy.allowed("agent_tasks"):
             self.notice.set_text("Reading history only. New messages and terminal controls are disabled.")
             self.notice.get_accessible().set_description(self.notice.get_text())
@@ -619,7 +688,12 @@ class ChatView(Gtk.Box):
                 body,
                 label(
                     action + f"{product} may use project tools and account credits. "
-                    "Audio and images stay here. Handle approvals in Terminal.",
+                    "Audio and images stay here. "
+                    + (
+                        "Keep Codi open for approval prompts."
+                        if not running and policy.allowed("agent_reviews")
+                        else "Handle prompts in the original client."
+                    ),
                     "notice",
                     wrap=True,
                 ),
@@ -648,10 +722,13 @@ class ChatView(Gtk.Box):
         put(self.draft, revised, end=True)
         self.cancel_watch()
         self.sending = True
-        self._request(
+        endpoint = self.endpoint()
+        self.owner.run_job(
             "Sending to the selected conversation…",
-            lambda s: chats.submit(s, shown, revised, scope=scope),
+            lambda stop, _: self.inbox.submit(product, stop, endpoint, shown, revised, scope),
             lambda receipt: self._sent(receipt, revised),
+            remote=product,
+            on_error=self._failed,
         )
 
     def _sent(self, receipt, text):
@@ -667,7 +744,11 @@ class ChatView(Gtk.Box):
         self.entries = [receipt.chat] + [c for c in self.entries if c.id != receipt.chat.id]
         self._rows()
         self._render()
-        self.owner.info("Sent. You can leave Chats while the server works.")
+        self.owner.info(
+            "Sent. Keep Codi open for review requests."
+            if policy.allowed("agent_reviews") and not receipt.steered
+            else "Sent. Check the original client for prompts."
+        )
         self.watch(immediate=True)
 
     def cancel_watch(self):
@@ -753,7 +834,7 @@ class ChatView(Gtk.Box):
             near_end = scroll.get_upper() - scroll.get_page_size() - pos < 32
             self._render(end=near_end)
             if not near_end:
-                GLib.idle_add(scroll.set_value, pos)
+                GLib.idle_add(scroll.set_value, pos, priority=GLib.PRIORITY_LOW)
             if not result.active:
                 self.entries = [result.chat if c.id == result.chat.id else c for c in self.entries]
                 self._rows()

@@ -217,7 +217,7 @@ class TestWork(unittest.TestCase):
                 activity.board(self.server)
             with self.assertRaises(PermissionError):
                 activity.interrupt(self.server, shown)
-        for permission in ("agent_interrupt",):
+        for permission in ("agent_interrupt", "agent_reviews"):
             with self.assertRaises(policy.Invalid):
                 policy.parse(
                     json.dumps(dict(version=1, profile="managed", allow=[permission], providers=["QCodex"]))

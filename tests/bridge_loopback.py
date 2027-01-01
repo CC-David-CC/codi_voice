@@ -12,12 +12,15 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import gi
+
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf
 
 from codi_voice import paths
 from codi_voice.bridge import connect, socket_path
 from codi_voice.engine import terminate
-from tests import native_tui, saved_loopback
+from tests import native_tui, review_loopback, saved_loopback
 
 REQUESTS = []
 fixture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 128, 128)
@@ -73,6 +76,7 @@ class LocalReply(BaseHTTPRequestHandler):
                 "name": "propose_control",
                 "arguments": json.dumps({"label": "Save draft", "x": 370, "y": 700}),
             }
+        item = review_loopback.response(payload) or item
         send({"type": "response.output_item.added", "output_index": 0, "item": item})
         send({"type": "response.output_item.done", "output_index": 0, "item": item})
         send(
@@ -137,6 +141,9 @@ check_for_update_on_startup = false
                 assert runtime.poll() is None, "app server exited"
                 time.sleep(0.05)
             assert sock.is_socket()
+            if os.getenv("CODI_REVIEW_QA"):
+                review_loopback.check(product)
+                return
             if os.environ.get("CODI_VTE_QA") == "1":
                 from tests import terminal_ui
 
@@ -159,6 +166,7 @@ check_for_update_on_startup = false
                 assert ("input_image" in body) == bool(image)
                 print("Verified temporary request, attached image", bool(image), "available tools", tools)
             saved_loopback.saved(product, REQUESTS)
+            review_loopback.check(product)
             chat = native_tui.session(product, send=True)
             native_tui.session(product, shown=chat)
             assert sum("Check this synthetic session." in json.dumps(r.get("input")) for r in REQUESTS) >= 1

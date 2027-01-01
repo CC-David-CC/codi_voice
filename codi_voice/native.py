@@ -1,8 +1,8 @@
 """Bind the embedded TUI and the readable view to one native app-server thread.
 
 Each terminal gets its own Unix socket under the private runtime directory.
-Native approval and tool messages are forwarded without interpretation. Only
-the selected project at launch and thread identity are coordinated here.
+The terminal answers its own prompts. Retain only their routing IDs while
+pending so the reader can take the user back to the right terminal.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import threading
 from contextlib import suppress
 from pathlib import Path
 
-from . import bridge, chats, paths, policy
+from . import bridge, chats, decisions, paths, policy
 
 MAX_MESSAGE = 64 * 1024 * 1024
 
@@ -43,8 +43,51 @@ class Binding:
         self.expected = shown
         self.attached = None
         self.pending = {}
+        self.prompts = {}
+        self.prompt_changes = 0
+        self._prompt_lock = threading.Lock()
         if shown and (shown.host != host or shown.product != product or shown.archived or shown.child):
             raise ValueError("Open this thread in its original project.")
+
+    def input_version(self):
+        """A prompt appearing even briefly invalidates an insertion in review."""
+        with self._prompt_lock:
+            return None if self.prompts else self.prompt_changes
+
+    def prompt(self, chat, turn):
+        with self._prompt_lock:
+            return bool(
+                self.attached
+                and self.attached.key == chat.key
+                and self.attached.cwd == chat.cwd
+                and turn
+                and (chat.id, turn) in self.prompts.values()
+            )
+
+    def observe(self, packet, to_server):
+        """Do not copy prompt contents or provide any reply on behalf of the TUI."""
+        kind = packet.get("method")
+        params = packet.get("params") or {}
+        rpc = packet.get("id")
+        with self._prompt_lock:
+            if to_server:
+                if not kind and decisions.valid_rpc(rpc):
+                    return self.prompts.pop(rpc, (None, None))[0]
+                return None
+            if kind == "serverRequest/resolved" and decisions.valid_rpc(params.get("requestId")):
+                return self.prompts.pop(params["requestId"], (None, None))[0]
+            if kind == "turn/completed":
+                target = params.get("threadId"), (params.get("turn") or {}).get("id")
+                self.prompts = {k: v for k, v in self.prompts.items() if v != target}
+                return target[0]
+            if kind in decisions.PROMPTS and decisions.valid_rpc(rpc):
+                thread, turn = params.get("threadId"), params.get("turnId")
+                self.prompt_changes += 1
+                if len(self.prompts) < 64:
+                    valid = decisions.valid_id(thread) and decisions.valid_id(turn)
+                    self.prompts[rpc] = (thread, turn) if valid else ("", "")
+                    return thread if valid else None
+        return None
 
     def request(self, packet):
         kind = packet.get("method")
@@ -200,6 +243,9 @@ class TerminalLink:
                         return
                     if isinstance(data, str):
                         packet = json.loads(data)
+                        changed = self.binding.observe(packet, to_server)
+                        if changed:
+                            self.notify(self, "prompt", changed)
                         if to_server:
                             if self.binding.request(packet):
                                 data = json.dumps(packet)

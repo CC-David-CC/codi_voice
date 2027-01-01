@@ -329,8 +329,13 @@ def changes(item, chat):
             path += " → " + moved
         diff = record.get("diff") or ""
         lines = diff[:262144].splitlines()
-        added = sum(line.startswith("+") and not line.startswith("+++ ") for line in lines)
-        removed = sum(line.startswith("-") and not line.startswith("--- ") for line in lines)
+        if kind == "add":
+            added, removed = len(lines), 0
+        elif kind == "delete":
+            added, removed = 0, len(lines)
+        else:
+            added = sum(line.startswith("+") and not line.startswith("+++ ") for line in lines)
+            removed = sum(line.startswith("-") and not line.startswith("--- ") for line in lines)
         yield Change(chats.oneline(path, 256), action, state, added, removed, len(diff) > 262144)
 
 

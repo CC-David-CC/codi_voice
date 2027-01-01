@@ -97,6 +97,12 @@ On the Ally the Work fixture passed a synthesized question from a virtual microp
 
 The app-server loopback check above exercises an actual running turn against a synthetic provider. Each installed client listed the active job, interrupted the confirmed turn, reported that outcome to the follower and refused another attempt on the completed interruption. Read-only probes also checked recent and loaded chat lists for both providers on the Ally and an SSH host. Where chats were available the probes exercised the status, tests and changes queries. They did not send instructions or stop existing jobs.
 
+### Approval checks
+
+The bridge fixture starts an offline project with the server set to challenge even a harmless file creation. Each installed runtime was tested in both provider configurations. The check declines or cancels a command, approves a single known file addition, and uses another connection to interrupt a third turn while its request is open. It verifies the exact contents of the accepted file, the absence of the refused file and rejection of repeated or stale decisions. No real workspace or provider account is involved.
+
+The terminal exercise below also checks the disabled default, **Later**, a confirmed addition, return to the exact waiting terminal, a protected voice draft and an externally dismissed request. It treats GTK critical errors as failures. Tests do not demonstrate that arbitrary commands are safe or that a third-party client can transfer its prompt.
+
 ### Native terminal and remote work
 
 With Xvfb, GTK and VTE available, run the renderer check using the same offline provider and a fresh home.
