@@ -80,6 +80,10 @@ def managed(w, output, pump, save_window, activate):
         activate(view)
         assert view.options["meeting_days"] == view.options["other_days"] == 7
         assert not view.mic.get_mapped()
+        assert not view.spellings.get_visible() and not view.words.projects
+        view.options["push_to_talk"] = True
+        view.push.configure()
+        assert view.push.binding is None
         assert not view.primary.get_visible() and not view.save_button.get_visible()
         assert not view.external.get_visible()
         assert not view.tabs["Chats"].get_visible() and not view.tabs["Screen"].get_visible()

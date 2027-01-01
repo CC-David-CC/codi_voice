@@ -167,6 +167,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_INPUT"):
+        from tests import input_ui
+
+        input_ui.run(a, args.output)
+        print("Desktop smoke passed for dictation")
+        return
     test = Gtk.Window(title="Disposable text window")
     test.set_default_size(850, 440)
     test.set_position(Gtk.WindowPosition.CENTER)
@@ -249,6 +255,14 @@ def main():
         assert read(w.draft) == "Retry"
         w.clear()
     print("Successive pastes start fresh and failed paste preserves draft")
+    actions = []
+    w.show_other(110, lambda: actions.append("canceled"))
+    w.abort()
+    w.show_other(275, lambda: actions.append("current"))
+    pump(0.48)
+    assert actions == ["current"] and not w.busy
+    print("A canceled window action cannot run during the next request")
+    interaction_ui.spelling(w, args.output, pump, save_window)
     interaction_ui.touch(w, pump)
     interaction_ui.choose_window(w, test, args.output, pump, save_window)
     park_pointer()

@@ -61,6 +61,8 @@ class PolicyTests(unittest.TestCase):
             make(profile="shared", providers=["Codex"]),
             make(profile="shared", recording_days=0),
             make(allow=["global_shortcut"]),
+            make(allow=["learn_words"]),
+            make(allow=["undo_paste"]),
             make(recording_days=2),
             make(recording_days=False),
             make(recording_days=None),

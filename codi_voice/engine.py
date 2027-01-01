@@ -16,7 +16,7 @@ import wave
 from contextlib import closing
 from pathlib import Path
 
-from . import paths
+from . import paths, policy
 
 
 class Cancelled(Exception):
@@ -278,14 +278,16 @@ def image_part(png):
 IGNORED = {"", "[blank_audio]", "[silence]", "(silence)", "[music]"}
 
 
-def transcribe(wav, stop, cpu=False, quick=False, *, timed=False):
+def transcribe(wav, stop, cpu=False, quick=False, *, timed=False, prompt=""):
+    if prompt:
+        policy.require("dictionary")
     if timed:
         with tempfile.TemporaryDirectory(dir=paths.CACHE) as root:
-            return _whisper(wav, stop, cpu, quick, Path(root) / "segments.json")
-    return _whisper(wav, stop, cpu, quick)
+            return _whisper(wav, stop, cpu, quick, Path(root) / "segments.json", prompt)
+    return _whisper(wav, stop, cpu, quick, prompt=prompt)
 
 
-def _whisper(wav, stop, cpu, quick, output=None):
+def _whisper(wav, stop, cpu, quick, output=None, prompt=""):
     fds = (wav,) if isinstance(wav, int) else ()
     model = "ggml-base.en-q5_1.bin" if quick else "ggml-small.en-q5_1.bin"
     args = [
@@ -309,12 +311,22 @@ def _whisper(wav, stop, cpu, quick, output=None):
         check(stop)
         if timed:
             output.unlink(missing_ok=True)
+        argv = args + (["-ng"] if backend == "cpu" else [])
+        private = None
+        if prompt:
+            # whisper.cpp's response file takes one argument per line. Send
+            # hints through stdin to keep them out of command lines.
+            values = [str(v) for v in argv[1:]] + ["--prompt", prompt]
+            if any(not value.isprintable() for value in values) or len(prompt.encode()) > 768:
+                raise ValueError("Use a shorter single line for recognition vocabulary.")
+            private = "\n".join(values) + "\n"
+            argv = [paths.WHISPER, "@/proc/self/fd/0"]
         p = sp.Popen(
-            args + (["-ng"] if backend == "cpu" else []),
+            argv,
             env=native_env(paths.WHISPER),
             pass_fds=fds,
             stdout=sp.PIPE,
-            stdin=sp.DEVNULL,
+            stdin=sp.PIPE if private else sp.DEVNULL,
             stderr=sp.DEVNULL,
             text=True,
             errors="replace",
@@ -328,10 +340,12 @@ def _whisper(wav, stop, cpu, quick, output=None):
                     expired = True
                     break
                 try:
-                    out, _ = p.communicate(timeout=0.25)
+                    out, _ = (
+                        p.communicate(private, timeout=0.25) if private else p.communicate(timeout=0.25)
+                    )
                     break
                 except sp.TimeoutExpired:
-                    pass
+                    private = None
         finally:
             terminate(p)
         check(stop)

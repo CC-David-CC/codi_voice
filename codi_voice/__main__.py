@@ -81,7 +81,7 @@ def gui():
     if shared:
         from .shared import Shared
     else:
-        from . import desktop
+        from . import desktop, shortcut
         from .recording_view import recordings
         from .window import VoiceWindow
 
@@ -112,6 +112,8 @@ def gui():
                 if self.window:
                     self.window.abort()
                 return 0
+            if self.window and shortcut.modal():
+                return 2
             if self.window and self.window.busy:
                 if "--dictate" in args and self.window.mode == "Dictate" and self.window.recording:
                     self.window.toggle_mic()

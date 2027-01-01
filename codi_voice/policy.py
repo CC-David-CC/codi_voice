@@ -23,6 +23,9 @@ CAPABILITIES = frozenset(
         "computer_audio",
         "hands_free",
         "global_shortcut",
+        "dictionary",
+        "learn_words",
+        "undo_paste",
         "screen",
         "control",
         "paste",
@@ -130,6 +133,10 @@ def parse(raw):
         raise Invalid("Shared sessions support only optional microphone use and audit events.")
     if "microphone" not in allow and allow & {"computer_audio", "hands_free", "global_shortcut"}:
         raise Invalid("Audio capture features require microphone permission.")
+    if "learn_words" in allow and "dictionary" not in allow:
+        raise Invalid("Learning suggestions requires dictionary access.")
+    if "undo_paste" in allow and "paste" not in allow:
+        raise Invalid("Undoing a paste requires paste access.")
     if "screen" not in allow and allow & {"control", "share_image"}:
         raise Invalid("Click control and image sharing require screen permission.")
     if "agent_tasks" not in allow and allow & {"terminal", "share_image"}:
@@ -217,6 +224,7 @@ def audit(event, subject=""):
         "screen_capture",
         "click",
         "paste",
+        "undo_paste",
         "export",
     }:
         raise ValueError("Invalid event type.")

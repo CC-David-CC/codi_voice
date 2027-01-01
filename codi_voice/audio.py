@@ -197,6 +197,7 @@ def capture(
     notify=None,
     controls=None,
     temporary_fd=None,
+    preview=None,
 ):
     """The UI explicitly arms each capture. Keep audio separate from speakers."""
     policy.require("microphone")
@@ -205,6 +206,8 @@ def capture(
     if hands_free:
         policy.require("hands_free")
     temporary = temporary_fd is not None
+    if preview is not None and (temporary or meeting):
+        raise ValueError("Live draft previews only support personal microphone turns.")
     if policy.current.shared and not temporary:
         raise PermissionError("Shared mode cannot save recordings.")
     if temporary and (folder is not None or meeting or hands_free or set(devices) != {MIC}):
@@ -329,6 +332,8 @@ def capture(
                 if not block:
                     continue
                 output.writeframesraw(block)
+                if label == MIC and preview is not None:
+                    preview.feed(block)
                 rms = level(block)
                 controls.health[label].sample(elapsed, rms, block)
                 peaks[label] = max(peaks.get(label, 0.0), rms)
@@ -472,6 +477,7 @@ def recognize(
     checkpoint=None,
     meeting_engine=None,
     report=None,
+    prompt="",
 ):
     def stage(key, fn, *args, **kwargs):
         check(stop)
@@ -584,7 +590,10 @@ def recognize(
                     lines.extend(meeting_asr.missing([], detected, at, seconds, label))
                 lines.extend(speakers.align(segments, nearby, at, label))
                 continue
-            text = stage(f"v1:text:{label}:{at}:{len(raw)}", transcribe, clip, stop, cpu=cpu, quick=quick)
+            hints = {"prompt": prompt} if prompt and not meeting and policy.allowed("dictionary") else {}
+            text = stage(
+                f"v1:text:{label}:{at}:{len(raw)}", transcribe, clip, stop, cpu=cpu, quick=quick, **hints
+            )
             if text:
                 lines.append(speakers.Line(at, label, None, text) if meeting else text)
     if not lines:

@@ -14,6 +14,9 @@ from .ui_parts import add, column, dialog, label, pad, row
 def options():
     defaults = {
         "quick": False,
+        "partial": True,
+        "corrections": True,
+        "push_to_talk": False,
         "cpu": False,
         "say": True,
         "chat_say": False,
@@ -153,6 +156,36 @@ def settings(owner):
         storage,
         "After the chosen period Codi moves expired recordings to Trash the next time it opens. Earlier recordings keep their original policy. Removing meeting audio stops replay of its evidence. Text stays in the project.",
     )
+    if policy.allowed("microphone"):
+        writing = page("Dictation")
+        if policy.allowed("global_shortcut"):
+            ptt = add(writing, Gtk.CheckButton(label="Hold Ctrl+Shift+F8 to dictate from other apps"))
+            ptt.set_active(options["push_to_talk"])
+            fields["push_to_talk"] = ptt.get_active
+            explain(
+                writing,
+                "Works while Codi is open on X11. Wait for Listening, then speak. Release F8 to finish. Codi opens a draft for review.",
+            )
+        for key, text in (
+            ("partial", "Show live words in Dictate and Talk"),
+            ("corrections", "Recognize spoken corrections in Dictate"),
+        ):
+            field = add(writing, Gtk.CheckButton(label=text))
+            field.set_active(options[key])
+            fields[key] = field.get_active
+        explain(
+            writing,
+            "Preview uses a short rolling window and Whisper Base. Finish uses the full take and your preferred model. Only the finished draft can be copied or pasted.",
+        )
+        explain(
+            writing,
+            "In a separate take say “Codi, replace blue with green”, “Codi, new line”, “Codi, new paragraph” or “Codi, scratch that”. Changes stay in the draft. You can undo the last speech edit.",
+        )
+        if policy.allowed("dictionary"):
+            explain(
+                writing,
+                "Open Dictionary in Dictate to select a word list for Dictate and Chats. Your microphone audio follows your recording settings.",
+            )
     dlg.show_all()
     try:
         if dlg.run() == Gtk.ResponseType.OK:
@@ -165,5 +198,7 @@ def settings(owner):
             owner.options = new
             owner.speaker.device = new["output"]
             owner.info("Saved settings on this device.")
+            if hasattr(owner, "push"):
+                owner.push.configure()
     finally:
         dlg.destroy()

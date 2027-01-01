@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
@@ -13,16 +15,22 @@ from . import (
     audio,
     bridge,
     desktop,
+    dictation,
     engine,
     evidence,
+    insertion,
     markers,
     meeting_view,
+    partial,
     paths,
     policy,
     preferences,
     projects,
     screen_view,
+    shortcut,
     speakers,
+    vocabulary,
+    vocabulary_view,
 )
 from .chat_view import ChatView
 from .meeting_work import Meetings
@@ -109,6 +117,11 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.stop = threading.Event()
         self.finish = threading.Event()
         self.options = preferences.options()
+        self.words = vocabulary.Vocabulary.load()
+        self.voice_draft = dictation.Draft()
+        self.push = shortcut.PushToTalk(self)
+        self.inserted = None
+        self.undo_available = False
         self.speaker.device = self.options["output"]
         self.capture_state = audio.Controls()
         self._build()
@@ -128,6 +141,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.external.set_label(f"Ask {policy.current.providers[0]}")
         self.choose("Dictate", initial=True)
         self.show()
+        self.push.configure()
         if self.meetings.recovered:
             self.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
 
@@ -263,6 +277,34 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         self.replay = add(bar, button("Read aloud", self.read_aloud, "audio-volume-high-symbolic", "plain"))
         self.erase = add(bar, button("Clear", self.clear, "edit-clear-symbolic", "plain"))
+        self.writing = add(paper, row(8))
+        self.style = add(self.writing, Gtk.ComboBoxText(), True)
+        self.style.set_name("draft-style")
+        self.style.get_accessible().set_name("Format the next dictation")
+        for key, name in dictation.STYLES.items():
+            self.style.append(key, name)
+        for cell in self.style.get_cells():
+            cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+            cell.set_property("max-width-chars", 20)
+        self.style.set_active_id("natural")
+        self.style.connect("changed", lambda *_: self.refresh())
+        self.spellings = add(
+            self.writing,
+            button("Dictionary", lambda: vocabulary_view.edit(self), "accessories-dictionary-symbolic"),
+        )
+        self.undo_voice = add(
+            self.writing, button("Undo voice", self.undo_draft, "edit-undo-symbolic", "plain")
+        )
+        self.undo_voice.get_accessible().set_description("Reverse the last speech edit in this draft.")
+        self.raw_button = add(self.writing, button("Original", self.original_voice, style="plain"))
+        self.raw_button.get_accessible().set_description(
+            "Review the last take before formatting and spelling changes"
+        )
+        self.live_text = add(paper, label("", "preview-text", wrap=True))
+        self.live_text.set_max_width_chars(52)
+        self.live_text.set_lines(2)
+        self.live_text.set_ellipsize(Pango.EllipsizeMode.START)
+        self.live_text.get_accessible().set_name("Live words. The draft below changes when you finish.")
         self.result_box, self.result, self.result_hint = editor("", False, "response")
         add(paper, self.result_box, True)
         self.draft_box, self.draft, self.prompt = editor()
@@ -272,6 +314,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.finder = TranscriptFind(self.draft, header)
         action_row = add(paper, row(9))
         self.copy_button = add(action_row, button("Copy", self.copy, "edit-copy-symbolic"))
+        self.last_paste = add(
+            action_row, button("Last paste", self.review_last_paste, "edit-undo-symbolic")
+        )
+        self.last_paste.get_accessible().set_description(
+            "Recover the last pasted draft or review removing the exact inserted text"
+        )
         self.save_button = add(action_row, button("Save", self.save, "document-save-symbolic"))
         self.names_button = add(
             action_row, button("Speaker names", self.names.edit, "system-users-symbolic")
@@ -297,6 +345,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             ),
         )
         self.tabs_busy = [
+            self.last_paste,
+            self.writing,
             self.external,
             self.pref,
             self.library,
@@ -395,6 +445,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.update_enabled()
 
     def focus_changed(self, *_):
+        if not self.is_active():
+            self.push.blur()
         if self.mode == "Talk" and self.hands.get_active() and not self.is_active():
             self.hands.set_active(False)
             if self.recording:
@@ -405,6 +457,58 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if not text and self.mode in ("Talk", "Screen") and self.dialogue[self.mode]:
             return self.dialogue[self.mode][-1][0]
         return text
+
+    def undo_draft(self):
+        if self.mode != "Dictate" or self.busy:
+            return
+        update = self.voice_draft.undo(read(self.draft))
+        if update.changed:
+            put(self.draft, update.text, end=True)
+        self.info(update.status)
+
+    def original_voice(self):
+        if self.busy or self.mode != "Dictate" or not self.voice_draft.last_take:
+            return
+        draft = read(self.draft)
+        dlg, body, apply = dialog(self, "Original recognition", "Use these words", width=806, height=470)
+        note = add(
+            body,
+            label(
+                "The last take before formatting or spelling changes. Edit it here to replace that voice edit. For audio, open Recordings.",
+                "meta",
+                wrap=True,
+            ),
+        )
+        note.set_max_width_chars(51)
+        box, editor_, _ = editor()
+        editor_.get_accessible().set_name("Original recognition")
+        add(body, box, True)
+        put(editor_, self.voice_draft.last_take)
+        apply.set_sensitive(self.voice_draft.can_undo(draft))
+        dlg.show_all()
+        try:
+            if (
+                dlg.run() == Gtk.ResponseType.OK
+                and read(self.draft) == draft
+                and self.voice_draft.can_undo(draft)
+            ):
+                first = self.voice_draft.before
+                raw = read(editor_).strip()
+                if raw:
+                    updated = first + (" " if first and not first[-1].isspace() else "") + raw
+                    self.voice_draft.after = updated
+                    put(self.draft, updated, end=True)
+                    self.info("Updated the draft without applying formatting or aliases.")
+        finally:
+            dlg.destroy()
+
+    def remember_corrections(self, text):
+        if self.mode != "Dictate":
+            return
+        try:
+            self.voice_draft.observe(self.words, text)
+        except OSError, ValueError:
+            self.info("The text was sent, but spelling suggestions could not be saved.")
 
     def update_enabled(self):
         if self.mode == "Chats":
@@ -424,10 +528,20 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.save_button.set_sensitive(not self.busy and bool(filled or result))
         self.erase.set_sensitive(
             not self.busy
-            and bool(filled or result or self.frame or self.mode == "Meeting" and self.meetings.key)
+            and bool(
+                filled
+                or result
+                or self.frame
+                or self.mode == "Meeting"
+                and self.meetings.key
+                or self.mode == "Dictate"
+                and self.inserted
+            )
         )
         can_submit = filled or (self.mode == "Screen" and self.frame is not None)
         if self.mode == "Dictate":
+            self.undo_voice.set_sensitive(not self.busy and self.voice_draft.can_undo(draft))
+            self.raw_button.set_sensitive(not self.busy and bool(self.voice_draft.last_take))
             can_submit = filled and bool(self.original and self.original.owner)
         self.primary.set_sensitive(not self.busy and can_submit)
         self.pin_button.set_sensitive(
@@ -506,6 +620,20 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         self.badge.set_text("Managed · Local" if policy.current.managed else "On device")
         _, title, hint, sub = MODES[mode]
+        self.writing.set_visible(mode == "Dictate")
+        self.spellings.set_visible(policy.allowed("dictionary"))
+        if mode == "Dictate":
+            current_style = self.style.get_active_id()
+            sub = dictation.EXAMPLES[current_style]
+            if policy.allowed("dictionary") and self.words.active:
+                title = "Your draft · " + self.words.active
+            if self.options["corrections"]:
+                hint = "Try “Codi, replace blue with green” or “Codi, scratch that” as a separate take."
+        self.live_text.set_visible(
+            self.recording and self.options["partial"] and mode in ("Dictate", "Talk")
+        )
+        if not self.live_text.get_visible():
+            self.live_text.set_text("")
         voice = mode in ("Screen", "Talk")
         self.heading.set_text(title)
         self.heading.get_accessible().set_description("")
@@ -546,6 +674,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.system_audio.set_visible(setup and policy.allowed("computer_audio"))
         self.labels.set_visible(setup)
         self.names_button.set_visible(mode == "Meeting")
+        self.last_paste.set_visible(
+            mode == "Dictate" and self.inserted is not None and self.inserted.fresh()
+        )
         self.find_button.set_visible(mode == "Meeting")
         self.hands.set_visible(mode == "Talk" and policy.allowed("hands_free"))
         self.capture_button.set_visible(mode == "Screen")
@@ -632,6 +763,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.update_enabled()
 
     def abort(self):
+        self.push.cancel()
         self.hands.set_active(False)
         self.finish.set()
         self.stop.set()
@@ -752,6 +884,11 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         meeting = self.mode == "Meeting"
         mode = self.mode
+        use_words = mode in ("Dictate", "Chats") and policy.allowed("dictionary")
+        prompt = self.words.prompt() if use_words else ""
+        if use_words and mode == "Dictate":
+            prompt = dictation.hints(self.style.get_active_id(), self.words, self.options["corrections"])
+        show_live = mode in ("Dictate", "Talk") and self.options["partial"]
         system = meeting and policy.allowed("computer_audio") and self.system_audio.get_active()
         meeting_job = None
         if meeting:
@@ -776,13 +913,15 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
         def meter(t, values):
             nonlocal waiting_for_audio
-            if self.closing or self.stop.is_set():
+            if self.closing or self.stop.is_set() or self.capture_state is not state or not self.recording:
                 return False
             if waiting_for_audio:
                 self.record_controls.set_sensitive(True)
                 self.info(
                     warnings[0]
                     if warnings
+                    else "Listening. Release F8 to finish. Audio goes to Recordings."
+                    if self.push.capturing is state
                     else "Listening. Saving audio in Recordings. Tap Finish when you’re done."
                 )
                 waiting_for_audio = False
@@ -804,7 +943,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return False
 
         def transcribing():
-            if self.closing or self.stop.is_set():
+            if self.closing or self.stop.is_set() or self.capture_state is not state:
                 return False
             self.recording = False
             self.refresh()
@@ -812,6 +951,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return False
 
         warnings = []
+
+        def preview_text(text):
+            if (
+                self.capture_state is state
+                and self.recording
+                and not self.closing
+                and not self.stop.is_set()
+            ):
+                self.live_text.set_text("Live   " + text)
+            return False
 
         def work(stop, progress):
             def level(t, values):
@@ -827,17 +976,28 @@ class VoiceWindow(Gtk.ApplicationWindow):
                     meeting_location if meeting else audio.new_recording(mode, self.options["other_days"])
                 )
                 policy.audit("capture_start", mode)
-                tracks = audio.capture(
-                    location,
-                    devices,
-                    self.finish,
-                    stop,
-                    level,
-                    meeting=meeting,
-                    hands_free=auto,
-                    notify=warn,
-                    controls=state,
+                preview = (
+                    partial.Preview(
+                        lambda text: GLib.idle_add(preview_text, text),
+                        cpu=self.options["cpu"],
+                        prompt=prompt,
+                    )
+                    if show_live
+                    else nullcontext()
                 )
+                with preview as streaming:
+                    tracks = audio.capture(
+                        location,
+                        devices,
+                        self.finish,
+                        stop,
+                        level,
+                        meeting=meeting,
+                        hands_free=auto,
+                        notify=warn,
+                        controls=state,
+                        preview=streaming,
+                    )
                 policy.audit("capture_stop", mode)
             except OSError as exc:
                 policy.audit("capture_failed", mode)
@@ -856,6 +1016,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 progress,
                 quick=self.options["quick"],
                 cpu=self.options["cpu"],
+                prompt=prompt,
             )
             return text, tracks
 
@@ -879,7 +1040,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
     def received(self, text, tracks=None):
         if self.mode == "Chats":
-            self.chat.received(text)
+            self.chat.received(self.words.apply(text))
+            return
+        if self.mode == "Dictate":
+            update = self.voice_draft.accept(
+                read(self.draft), text, self.style.get_active_id(), self.words, self.options["corrections"]
+            )
+            if update.changed:
+                put(self.draft, update.text, end=True)
+            self.update_enabled()
+            self.info(update.status)
             return
         prefix = read(self.draft).strip()
         if self.mode == "Meeting":
@@ -1004,6 +1174,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if text.strip():
             desktop.copy(text)
             self.info("Copied to the system clipboard.")
+            if text == read(self.draft) and not self.busy:
+                self.remember_corrections(text)
 
     def save(self):
         if not policy.allowed("files"):
@@ -1027,6 +1199,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("That location isn’t writable.")
 
     def clear(self):
+        if self.mode == "Dictate":
+            self.voice_draft.clear()
+            self.inserted = None
         if self.mode == "Meeting":
             self.meetings.new()
             return
@@ -1043,52 +1218,155 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if self.busy:
             return
         self.set_busy(True)
-        self.pending_capture = True
+        self.pending_capture = request = object()
         self.hide()
 
-        def act():
-            if self.closing or not self.pending_capture:
+        def act(call=fn):
+            if self.closing or self.pending_capture is not request:
                 return False
-            self.pending_capture = False
+            later = None
             try:
-                fn()
-            except (RuntimeError, ValueError, OSError, GLib.Error) as exc:
+                later = call()
+            except (RuntimeError, ValueError, OSError, GLib.Error, subprocess.SubprocessError) as exc:
                 self.info(
                     str(exc) if isinstance(exc, RuntimeError) else "Could not reach the previous app."
                 )
             finally:
-                self.set_busy(False)
-                self.present()
-                self.refresh()
+                if callable(later) and self.pending_capture is request:
+                    # Let GTK serve the clipboard while the destination has focus.
+                    GLib.timeout_add(240, act, later)
+                elif self.pending_capture is request:
+                    self.pending_capture = False
+                    self.set_busy(False)
+                    self.present()
+                    self.refresh()
             return False
 
         GLib.timeout_add(wait_ms, act)
 
     def paste_back(self):
-        if not policy.allowed("paste"):
+        if not policy.allowed("paste") or self.mode != "Dictate" or self.busy:
             return
         if not self.original:
             return
         target = self.original
+        text = read(self.draft)
+        if not text.strip():
+            return
+        note = (
+            " Codi will check the inserted range for Undo in compatible fields."
+            if policy.allowed("undo_paste") and not target.terminal
+            else ""
+        )
         if not confirm(
             self,
             "Review paste",
             f"Paste the draft into {target.app} using the system clipboard? "
-            "The destination must still be active. Codi will not press Enter.",
+            "The destination must still be active. Codi will not press Enter." + note,
             "Paste draft",
         ):
             return
-        text = read(self.draft)
+        if self.original != target or read(self.draft) != text or self.mode != "Dictate":
+            self.info("The draft or destination changed. Review the paste again.")
+            return
 
         def paste():
+            candidate = insertion.prepare(target, text)
             desktop.paste(target, text)
+            self.inserted = candidate
+            self.undo_available = False
+            if candidate:
+                GLib.timeout_add_seconds(insertion.LIFETIME, self.forget_paste, candidate.created)
             # Keep the draft on a failed focus check or a canceled review.
             if self.mode == "Dictate" and read(self.draft) == text:
+                self.remember_corrections(text)
+                self.voice_draft.clear()
                 self.drafts["Dictate"] = ""
                 put(self.draft, "")
             self.info(f"Paste shortcut sent to {target.app}.")
 
+            def verify():
+                if candidate and candidate == self.inserted and candidate.verified():
+                    self.undo_available = True
+                    self.info("Paste verified. Use Last paste to review undo within 90 seconds.")
+                elif candidate:
+                    self.info(
+                        "Shortcut sent. Check the destination. Last paste can recover your draft for 90 seconds."
+                    )
+
+            return verify
+
         self.show_other(430, paste)
+
+    def forget_paste(self, started):
+        if self.inserted and self.inserted.created == started:
+            self.inserted = None
+            self.undo_available = False
+            if not self.closing:
+                self.last_paste.hide()
+                self.update_enabled()
+        return False
+
+    def review_last_paste(self):
+        item = self.inserted
+        if not item or not item.fresh() or self.mode != "Dictate" or self.busy:
+            return
+        heading = f"Last paste to {item.target.app}"
+        enabled = self.undo_available and self.original == item.target and policy.allowed("undo_paste")
+        dlg, body, _ = dialog(
+            self, heading, "Add to draft" if read(self.draft) else "Recover draft", width=812, height=494
+        )
+        note = add(
+            body,
+            label(
+                "Recover puts the words back in Codi. "
+                + (
+                    "Undo also removes those words from the destination if the window, field, caret, length and inserted words still match."
+                    if enabled
+                    else "Codi can’t verify this paste. Check the destination and use that app’s Undo if needed."
+                ),
+                "meta",
+                wrap=True,
+            ),
+        )
+        note.set_max_width_chars(53)
+        box, view, _ = editor("", False)
+        add(body, box, True)
+        put(view, item.text)
+        if enabled:
+            dlg.add_button("Undo paste", Gtk.ResponseType.APPLY).set_name("risk")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        dlg.show_all()
+        try:
+            decision = dlg.run()
+        finally:
+            dlg.destroy()
+        if not item.fresh() or self.inserted != item:
+            self.info("The recovery time expired. Check the destination.")
+            return
+
+        def recover():
+            previous = read(self.draft)
+            self.forget_paste(item.created)
+            self.voice_draft.clear()
+            put(self.draft, previous + ("\n" if previous else "") + item.text, end=True)
+
+        if decision == Gtk.ResponseType.OK:
+            recover()
+            self.info("Restored the draft in Codi. The other app was left alone.")
+        elif decision == Gtk.ResponseType.APPLY and enabled:
+
+            def undo():
+                if self.inserted == item and self.original == item.target and item.remove():
+                    recover()
+                    self.info("Removed the verified insertion and restored your draft.")
+                else:
+                    self.undo_available = False
+                    self.info(
+                        "Could not verify undo. Check the other app. You can still recover the draft."
+                    )
+
+            self.show_other(430, undo)
 
     def capture_window(self, then=None):
         if not policy.allowed("screen"):
@@ -1295,6 +1573,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
                     self.finder.move(-1 if event.state & Gdk.ModifierType.SHIFT_MASK else 1)
                     return True
         if event.keyval == Gdk.KEY_F8:
+            if self.push.binding and (
+                self.push.binding.down or event.state & Gdk.ModifierType.CONTROL_MASK
+            ):
+                return True
             self.toggle_mic()
             return True
         if event.keyval == Gdk.KEY_Return and event.state & Gdk.ModifierType.CONTROL_MASK:
@@ -1317,6 +1599,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if not self.meetings.flush():
             return True
         self.closing = True
+        self.push.close()
         self.meetings.close()
         self.chat.close()
         self.stop.set()

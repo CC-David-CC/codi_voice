@@ -34,9 +34,9 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 ## P2 · Dictation
 
 - [x] Start fresh after a successful paste shortcut. Preserve the draft if the user cancels or the target changes.
-- [ ] Provide reviewed undo.
-- [ ] Offer global push-to-talk, partial transcripts, punctuation, formatting and spoken corrections.
-- [ ] Apply personal and project vocabularies to recognition. Support technical names, filenames, code, numbers and web addresses. Offer terms that are repeatedly corrected for review.
+- [x] Provide reviewed undo of verified insertions and local recovery when a field cannot be verified.
+- [x] Offer global push-to-talk, partial transcripts, punctuation, formatting and spoken corrections.
+- [x] Apply personal and project vocabularies to recognition. Support technical names, filenames, code, numbers and web addresses. Offer terms that are repeatedly corrected for review.
 
 ## P3 · Natural conversation
 

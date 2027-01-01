@@ -89,7 +89,7 @@ def choose(w, then=None):
 
 def capture(w, target, then):
     w.set_busy(True)
-    w.pending_capture = True
+    w.pending_capture = request = object()
     w.frame = w.point = None
     w.dialogue["Screen"].clear()
     w.hide()
@@ -115,7 +115,7 @@ def capture(w, target, then):
 
     def step():
         nonlocal stable
-        if w.closing or not w.pending_capture:
+        if w.closing or w.pending_capture is not request:
             return False
         if time.monotonic() - began > 2.6:
             return finish(
@@ -139,7 +139,7 @@ def capture(w, target, then):
         return finish(f"Captured {current.app}. Ask about this preview or tap a point.", frame)
 
     def focus():
-        if w.closing or not w.pending_capture:
+        if w.closing or w.pending_capture is not request:
             return False
         try:
             desktop.bring_forward(target)

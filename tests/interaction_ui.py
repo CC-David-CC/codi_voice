@@ -119,3 +119,76 @@ def choose_window(w, test, output, pump, save_window):
             w.backend.interrupt()
     w.choose("Dictate")
     pump()
+
+
+def spelling(w, output, pump, save_window):
+    from gi.repository import Gdk
+
+    from codi_voice import vocabulary
+
+    sizes = []
+
+    def children(widget):
+        yield widget
+        if isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                yield from children(child)
+
+    def edit():
+        for d in Gtk.Window.list_toplevels():
+            if not isinstance(d, Gtk.Dialog) or d.get_title() != "Dictation dictionary":
+                continue
+            view = next(x for x in children(d) if isinstance(x, Gtk.TextView))
+            scope = next(x for x in children(d) if isinstance(x, Gtk.ComboBoxText))
+            put(view, "Bluefin = blue fin")
+            scope.set_active(1)
+
+            def submitted(d=d):
+                save_window(d, output / "Dictionary.png")
+                sizes.append(d.get_size().height)
+                d.response(Gtk.ResponseType.OK)
+                return False
+
+            GLib.timeout_add(170, submitted)
+            return False
+        return True
+
+    w.choose("Dictate")
+    GLib.timeout_add(160, edit)
+    w.spellings.clicked()
+    assert w.words.active == "Development" and not w.words.learn
+    assert vocabulary.Vocabulary.load() == w.words
+    assert sizes and sizes[0] < Gdk.get_default_root_window().get_height()
+    w.received("Open blue fin and solid craft.")
+    assert read(w.draft) == "Open Bluefin and SolidCraft.", read(w.draft)
+    w.received("Codi, replace Bluefin with Aurora.")
+    assert read(w.draft) == "Open Aurora and SolidCraft."
+    w.undo_voice.clicked()
+    assert read(w.draft) == "Open Bluefin and SolidCraft."
+    w.clear()
+    w.style.set_active_id("file")
+    w.received("Meeting Notes dot PDF.")
+    assert read(w.draft) == "meeting_notes.pdf"
+    assert w.raw_button.get_sensitive()
+
+    def original():
+        for d in Gtk.Window.list_toplevels():
+            if isinstance(d, Gtk.Dialog) and d.get_title() == "Original recognition":
+                v = next(x for x in children(d) if isinstance(x, Gtk.TextView))
+                put(v, "file.pdf")
+                d.response(Gtk.ResponseType.OK)
+                return False
+        return True
+
+    GLib.timeout_add(150, original)
+    w.raw_button.clicked()
+    assert read(w.draft) == "file.pdf"
+    w.undo_voice.clicked()
+    assert not read(w.draft)
+    w.clear()
+    w.style.set_active_id("natural")
+    w.words = vocabulary.Vocabulary()
+    w.words.save()
+    w.refresh()
+    pump()
+    print("Dictation, project hints, aliases, formatting, correction, original and undo passed")

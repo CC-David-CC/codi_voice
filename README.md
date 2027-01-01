@@ -30,6 +30,35 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 
 Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Hands-free conversation alternates listening and speaking. Screen mode uses individual snapshots.
 
+## Dictate and correct
+
+![Live recognition from a synthetic voice on a disposable desktop](docs/dictate.png)
+
+Use **Dictate** for text you want to put into another app. Wait for **Listening** before speaking. The green live preview shows up to about twelve seconds at a time. A final pass updates the draft when you finish. **Original** shows what the recognizer returned before Codi applied formatting and spelling changes. **Undo voice** reverses the last speech edit as long as you haven't edited the result by hand.
+
+| Choose | Try saying | Expected formatting |
+| --- | --- | --- |
+| Natural | I can join on Friday | Automatic punctuation |
+| Spoken punctuation | Hello comma Alex period new paragraph see you soon exclamation mark | Hello, Alex. Then a new paragraph with See you soon! |
+| Filename | meeting notes dot pdf | `meeting_notes.pdf` |
+| Code identifier | project underscore ID dot value | `project_id.value` |
+| Web address | example dot org slash news | `example.org/news` |
+| Number | zero four two | `042` |
+
+Check the text before using it. Speech can confuse HTTP with HTTPS, join words or drop digits. The filename and identifier modes favor lowercase words separated by underscores. The address stays in the editor. Dictation never opens a URL or executes a command.
+
+In a separate take, say “Codi, replace blue with green” to change the last whole match. “Codi, scratch that” undoes the last speech edit. For breaks, say “Codi, new line” or “Codi, new paragraph”. Turn these commands or live previews off under **Settings → Dictation**.
+
+**Dictionary** opens your personal words plus one optional project list. Start with **Development** for common software names. Enter one spelling per line. For explicit substitutions add alternatives such as `QCodex = cue codex | q codecs`. The selected project takes priority. List important terms first. Only the first 480 bytes of spellings fit the vocabulary hint, and all explicit aliases apply to the finished text. This applies to Dictate and microphone drafts in Chats. A word list is independent of an agent's working directory.
+
+**Remember corrected word pairs** is off by default. With it on, copying or pasting a whole corrected dictation can save short replacement pairs. After two corrections, open **Review suggestions** to accept individual spellings. Turn it off and save to forget all pending suggestions. Dictionary entries and up to 80 pending pairs live in plain text in `~/.config/codi-voice/vocabulary.json` by default. Leave sensitive words out.
+
+### Paste and recover
+
+Start Codi while your editor is active or enable the optional hold shortcut below. Review **Paste back** to send the draft to that window. The next draft starts empty. **Last paste** can recover a draft of up to 50,000 characters in memory for 90 seconds. On supported editable fields, **Undo paste** checks the window, accessibility object, selection, caret, character count and the inserted range before asking that field to delete only the inserted text. It then restores the draft in Codi. It never sends Ctrl+Z. Existing selections, terminals and inaccessible or changed fields can prevent undo. Review the other app before using it. Multiple processes can change the destination between a check and an edit.
+
+![Reviewing a synthetic paste with options to restore the draft or undo the verified insertion](docs/undo.png)
+
 ## Record a meeting
 
 **Settings → Audio** lets you choose a microphone and output, including a connected headset. Use the same output as the call. With computer sound on, Codi shows a separate meter for each source. Check both meters before relying on the recording. A quiet room, a muted microphone and a long pause can all produce a silence warning.
@@ -87,7 +116,7 @@ Install [uv](https://docs.astral.sh/uv/) and the following packages if missing.
 sudo apt-get install git curl build-essential cmake ninja-build python3 python3-gi \
   python3-cairo python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 \
   x11-utils libxtst6 pulseaudio-utils libvulkan1 mesa-vulkan-drivers \
-  gir1.2-vte-2.91 openssh-client
+  gir1.2-vte-2.91 gir1.2-atspi-2.0 libxcb1 openssh-client
 git clone https://github.com/CC-David-CC/codi_voice.git
 cd codi_voice
 python3 tools/setup.py
@@ -112,7 +141,9 @@ The tool verifies the source and conversion, uses a temporary CPU PyTorch enviro
 
 ### Shortcuts
 
-Bind one of these commands in your desktop's keyboard settings. No global shortcuts are assigned during installation.
+To dictate from another window on X11, enable **Settings → Dictation → Hold Ctrl+Shift+F8**. Keep Codi open. Hold the keys, wait for **Listening**, speak and release F8 to finish. Codi must come to the foreground. If the binding conflicts with another application, use a desktop shortcut for the command below. No global shortcut is assigned during installation.
+
+You can bind these commands in the desktop's keyboard settings.
 
 | Command | Result |
 | --- | --- |

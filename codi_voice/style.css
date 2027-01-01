@@ -7,6 +7,8 @@ window.codi {background: #f3f5ef;}
 #meta {color: #52695e; font-size: 18px;}
 #badge {color:#205745; font-weight: 700; background: #dfece2; border-radius: 22px; padding: 8px 17px; font-size: 18px;}
 #notice {color: #745119; font-size: 20px;}
+#preview-text {color:#1f5346; background:#e1efe3; padding:10px 15px; border-radius:12px; font-size:21px;}
+.compact #preview-text {font-size:17px; padding:6px 10px;}
 #privacy { font-size: 18px; color:#567066; }
 button {border: 0; background: #e4eae2; border-radius: 16px; box-shadow: none; padding: 9px 19px; min-height: 38px; transition: background 130ms;}
 button label {font-size: 21px; font-weight: 600;}

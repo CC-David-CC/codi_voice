@@ -25,6 +25,18 @@ The desktop check starts a disposable X11 display, tests paste and focus changes
 
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
+### Dictation
+
+```bash
+out=$(mktemp -d)
+CODI_TEST_INPUT=1 bash tests/check-gui.sh "$out"
+dbus-run-session -- bash tests/check-audio.sh --dictation "$out"
+```
+
+Use an X11 test stack with AT-SPI 2, including `gir1.2-atspi-2.0`. The first test checks the real key chord, conflict detection, repeat suppression, release and busy-state handling. It uses a separate GTK process for paste, verifies the exact range, removes it, refuses a same-length edit and blocks a recognized password field. The second test also synthesizes a spoken phrase, sends it through a private remapped source and holds the actual key chord. It checks for live words, an unchanged draft during recording, a final transcript, a single archived take and undo. Both runs passed on the Ally. The held key can defer GTK focus notification on Xfce. The shortcut checks whether the window manager has made Codi the active visible window before it opens the microphone.
+
+The 16-second preview benchmark returned ten partial updates on each backend. The first arrived at 1.49 seconds on Vulkan and 1.76 seconds on CPU on the reference device. For eight generated English phrases with uncommon terms, two different syntheses went from one and zero exact spellings to seven and eight with vocabulary hints using Small. Four unrelated controls acquired no hinted terms. These are exploratory examples from a single synthetic voice. Speech testing also produced a missing S in HTTPS and incorrect punctuation. Codi leaves the result editable and lets the speaker review the original recognition.
+
 ### Meeting projects
 
 The desktop fixture reopens a saved meeting and uses a real pointer event to select the action item about bringing cameras on Friday. It checks the playback request against the expected source file and range using a playback spy. It also selects a new category in Review, edits the linked line, pauses and resumes a worker, switches to Dictate and verifies the other draft and concurrent meeting edits survive. The audio fixture separately uses the installed Qwen model for extractive notes and verifies each selection has a valid source link.
