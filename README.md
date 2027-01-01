@@ -96,6 +96,18 @@ Codi reopens the last meeting when you return to **Meeting**. **New** starts a s
 
 **Pause job** stops background transcription while keeping finished clips. **Resume meeting** continues it. You can work in other tabs during transcription. After a restart Codi picks up unfinished jobs, leaves manually paused ones paused and recovers interrupted recordings for review. Use **Recordings** to transcribe a recovered recording when ready. Recovery never starts a microphone.
 
+### If a meeting needs recovery
+
+| What you see | What to do |
+| --- | --- |
+| **Retry save** | Keep Codi open. Free space on the data drive or restore its connection. Tap **Retry save** to save the pending job. A completed transcript waits in memory while Codi is running. |
+| An unreadable revision | Choose **Projects → History**, preview a readable revision and tap **Restore revision**. Codi keeps the damaged entry. You can also start a new project. |
+| A second Codi session has the meeting library | Close the other session and reopen this one. Only one Codi desktop session can manage the same meeting library at a time. |
+| The database cannot open | Preserve the original database and recordings. Check permissions and storage. Recover from a verified backup or ask your administrator. Codi keeps the other tabs and recording playback available when possible. |
+| An unreadable, missing or disconnected track | Check the warning in **Recordings** or **Projects → Audio**. Listen to each surviving source. Transcription uses playable tracks only. A track can end early and leave gaps. |
+
+![A simulated failed write on a compact display with the Retry save control](docs/retry-save.png)
+
 [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) estimates up to eight speakers per track. Codi tries Vulkan, then CPU. A single specified speaker bypasses clustering. Select 9–20 for larger groups. Codi uses pyannote and WeSpeaker when Nemotron is off, unavailable, or disagrees with an explicit speaker count. Use **Settings → General** to select CPU only or switch off Nemotron.
 
 Microphone and computer audio are separate sources. Speaker numbers start in order of appearance and stay separate between sources and appended recordings. For example, one microphone can carry all seven classroom voices. Codi flags some ambiguous passages as **Unlabeled**, **Overlap** or **Multiple speakers**. It can also assign a clear-looking label incorrectly. Distant voices, short interjections and simultaneous speech are especially difficult. A conference microphone near the group can improve the input.
@@ -107,6 +119,8 @@ Microphone and computer audio are separate sources. Speaker numbers start in ord
 **Recordings** lists the time, mode, duration, tracks and size. Choose a track, then use **Play**, **Pause**, the seek bar or the ten-second jumps. The bookmark menu appears for recordings with saved positions. **Transcribe in Meeting** appends the recording to the current transcript with the current speaker settings. **Open folder** opens the selected take in the file manager. **All files** opens the archive, where you can move or delete takes. **Clear** only clears the current workspace.
 
 The default location is `~/.local/share/codi-voice/recordings/` under the user's data directory. Each take has a private dated folder containing `Microphone.wav` and, when requested, `Computer.wav`. File permissions restrict access to the user account. The audio is ordinary, unencrypted PCM. **Open WAV** adds a private copy named `Recording.wav` to the archive under the new meeting retention policy. The selected original stays where it was. No new recording starts when you open the archive.
+
+Import accepts a regular RIFF WAV with one 16-bit PCM data section, mono or stereo at 8–192 kHz. Codi checks the full declared length, frame alignment and chunk boundaries before decoding. It refuses links, incomplete files and files with more than 64 MiB of metadata or 4,096 chunks. If necessary, export a standard PCM copy from an audio editor. Keep the original.
 
 | Duration | Microphone only | Microphone and computer |
 | --- | ---: | ---: |
@@ -244,7 +258,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. The paste shortcut never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
-- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Temporary processing clips normally disappear after use, though a crash can leave files in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
+- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Short recognition clips use anonymous memory files. A crash during timed Whisper recognition can leave temporary transcript data in the private cache. Exports, clipboard managers, assistant history and hibernation have separate retention behavior.
 
 ## Components
 

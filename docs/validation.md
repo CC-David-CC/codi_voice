@@ -68,6 +68,17 @@ The touchscreen check leaves the pointer over **Read aloud** for 950 ms. The des
 
 The swipe test sends real X11 button and motion events on a disposable display. It checks scrolling, selection mode, selective copy and tap-to-play. It exercises the pointer compatibility path. The built-in digitizer still needs a hands-on check. The window picker must return the exact chosen X11 window and attach the image to the local question. Set `CODI_TEST_LOCAL_MODEL="$app"` on the GUI command to run that interaction through the installed model. The Ally's Qwen read the correct owner and build number. In a separate, authorized live test, the QCodex account also read both fields in a synthetic window. The automated suite sends no requests to a hosted model.
 
+### Storage failures and recovery
+
+```bash
+CODI_TEST_STORAGE=1 bash tests/check-gui.sh "$(mktemp -d)"
+dbus-run-session -- bash tests/check-audio.sh --crash
+```
+
+The first command isolates the meeting tests. It opens competing windows, attempts to load a broken database, interrupts the final save, edits the draft, retries once and rejects changed audio. It verifies that a damaged computer track leaves the microphone available and that a failed update to job state can be retried. It then damages one revision in a temporary project and restores the preceding version through History. The regular desktop suite includes these checks. Unit tests also limit the SQLite page count to force a database-full error during the final transaction, check progress and retry. A separate test simulates a failed disk sync during bookmark replacement.
+
+The second command runs an isolated capture in a child that exits between two header updates without closing its files. The parent checks both recovered WAVs against the whole samples on disk, reopens the project and bookmark and checks that no microphone stream restarts. On the Ally one run recovered 5.12 seconds of microphone audio and 5.20 seconds of computer audio. Each included 0.88 seconds after the prior checkpoint. A process crash leaves the OS page cache intact. A power failure, failing drive, remote filesystem or damaged database requires separate testing and a backup.
+
 ## Shared and managed profiles
 
 Run `bash tests/check-policy.sh` with bubblewrap and an available user namespace. It mounts a disposable home and a scratch `/etc`, maps the fixture owner to the namespace's root user and exercises the actual launcher. It checks the [four examples](deployment.md), rejects invalid installations and verifies that denied startup actions leave the test home untouched. It never changes the host policy.
@@ -201,7 +212,11 @@ The independent meter check feeds one silent and one loud source. The stalled in
 ```bash
 dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10
 dbus-run-session -- bash tests/check-audio.sh --capture --seconds 10820
+dbus-run-session -- bash tests/check-audio.sh --capture --seconds 14400 --auto-stop \
+  --fixture seven.wav --playback-fixture four.wav --project --transcribe 7
 ```
+
+Supply the last command with two synthetic files. The four-hour test leaves stopping to the application. It records bookmarks every five minutes after the first check and exercises a simulated worker restart after speaker processing and the first recognized clip. It checks persistence, reuse of completed stages, duplicate completion refusal and links on each track. Reserve at least 1.5 GiB for the files plus processing space. Shorter tests with `--auto-stop` substitute the test duration for the normal limit.
 
 This exercise uses the same recording loop as the app. It checks the WAV headers while the files are still open, then verifies the final sizes, permissions and signal at the beginning, middle and end. It uses a short synthetic phrase by default. The long run used `--fixture` with a separate synthetic four-voice WAV. Allow about 700 MB of temporary space for the long run. The fixture removes its own files at exit. Normal in-app recordings remain in the Recordings folder.
 

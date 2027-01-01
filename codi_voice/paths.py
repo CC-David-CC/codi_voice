@@ -52,12 +52,24 @@ def prepare() -> None:
         private(path)
 
 
+def sync_directory(path: Path) -> None:
+    """Make a completed rename or unlink durable on the local filesystem."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def write_private(path: Path, text: str) -> None:
     """Atomic replace with a private, newly allocated file."""
     fd, name = mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(name, path)
+        sync_directory(path.parent)
     finally:
         Path(name).unlink(missing_ok=True)

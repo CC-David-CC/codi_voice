@@ -236,18 +236,26 @@ def library(w):
     items = list(evidence.entries(read(w.draft), w.names.snapshot()))
     original = {e["offset"]: e["category"] for e in state.evidence}
     changes = original.copy()
-    review_table(page("Review"), items, changes)
+    review_page = page("Review")
+    review_table(review_page, items, changes)
+    if state.recovery:
+        notes.set_sensitive(False)
+        review_page.set_sensitive(False)
     media = page("Audio")
     add(media, label("Tap a track or bookmark to hear the original audio.", "meta"))
     clips = listbox(media)
     for job in reversed(store.jobs(state.key) if state.key else []):
         try:
-            tracks = projects.tracks_for(job)
-        except ValueError:
+            warnings = []
+            tracks = projects.tracks_for(job, warnings.append)
+        except ValueError, OSError:
             entry(clips, job["folder"], "Audio unavailable", None)
             continue
+        description = job["message"] or job["state"]
+        if warnings and warnings[0] not in description:
+            description = warnings[0] + " · " + description
         for source, path in tracks.items():
-            entry(clips, f"{source} · {job['folder']}", job["message"] or job["state"], (path, 0))
+            entry(clips, f"{source} · {job['folder']}", description, (path, 0))
             try:
                 file = path.parent / "bookmarks.json"
                 times = json.loads(file.read_text()) if file.is_file() and not file.is_symlink() else []
@@ -270,7 +278,12 @@ def library(w):
     def display(_, r):
         restore.set_sensitive(bool(r))
         if r:
-            doc = store.read(state.key, r.key)
+            try:
+                doc = store.read(state.key, r.key)
+            except projects.Unreadable, sqlite3.Error:
+                restore.set_sensitive(False)
+                put(view, "This revision is unreadable. Choose an earlier version.")
+                return
             put(view, "\n\n".join(doc[k] for k in ("memo", "notes", "text") if doc[k]))
 
     revs.connect("row-selected", display)
@@ -285,6 +298,9 @@ def library(w):
 
     pages.connect("switch-page", change_page)
     dlg.show_all()
+    if state.recovery:
+        pages.set_current_page(4)
+        message("Restoring creates a new revision. Earlier versions stay in History.")
     try:
         while dlg.run() == Gtk.ResponseType.OK:
             if action and action[0] == "forget":
@@ -311,7 +327,7 @@ def library(w):
                     action[:] = ["open", selected.key]
             title_text = name.get_text().strip()
             note_text = read(memo)
-            if (
+            if not state.recovery and (
                 note_text != state.memo
                 or title_text
                 and title_text != store.title(state.key)
@@ -355,8 +371,8 @@ def library(w):
     if not action:
         w.info("Meeting saved.")
     elif action[0] == "open":
-        state.load(action[1])
-        w.info("Opened the saved meeting.")
+        if state.load(action[1]):
+            w.info("Opened the saved meeting.")
     elif action[0] == "new":
         state.new()
     elif action[0] == "forget":
@@ -365,9 +381,13 @@ def library(w):
         state.next_job()
         w.info("Project deleted. Audio stays in Recordings.")
     elif action[0] == "restore":
-        store.save(state.key, store.read(state.key, action[1]), "Restored revision")
-        state.load(state.key)
-        w.info("Restored the selected revision. All versions are in History.")
+        try:
+            store.save(state.key, store.read(state.key, action[1]), "Restored revision")
+        except OSError, sqlite3.Error, ValueError:
+            w.info("Could not restore that version. Check storage or try another revision.")
+        else:
+            if state.load(state.key):
+                w.info("Restored the selected revision. All versions are in History.")
     elif action[0] == "play":
         path, at = action[1:]
         play(w, path, at, None if not at else 20, path.stem + " · " + audio.stamp(at))

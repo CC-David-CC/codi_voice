@@ -2,59 +2,131 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import shutil
 import sqlite3
+import stat
 import time
 import uuid
-import wave
+import weakref
 import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import archive, audio, paths, policy, speakers
+from . import archive, audio, paths, policy, speakers, wave_io
 from .engine import check
 
 
 def import_audio(source, days, stop):
     """Own a copy for durable links. Never rewrite a selected original."""
     policy.require("files")
-    source = Path(source)
-    if not source.is_file():
-        raise ValueError("Choose a WAV file.")
-    try:
-        with wave.open(str(source)) as f:
-            if f.getnframes() / f.getframerate() > audio.MAX_DURATION:
-                raise ValueError("Choose a recording up to four hours long.")
-            audio.read_pcm(f, 1)
-    except (wave.Error, EOFError) as e:
-        raise ValueError("Choose a 16-bit PCM WAV.") from e
-    if source.stat().st_size + 128 * 1024**2 > shutil.disk_usage(paths.RECORDINGS).free:
-        raise ValueError("Free some storage for the meeting copy.")
-    folder = audio.new_recording("Meeting", days)
-    temp = folder / "import.partial"
-    try:
-        with source.open("rb") as src, temp.open("xb") as out:
-            temp.chmod(0o600)
-            while data := src.read(1024 * 1024):
-                check(stop)
-                out.write(data)
+    with wave_io.checked(source) as (src, signature):
+        size = signature[2]
+        if size + 128 * 1024**2 > shutil.disk_usage(paths.RECORDINGS).free:
+            raise ValueError("Free some storage for the meeting copy.")
         check(stop)
-        temp.replace(folder / "Recording.wav")
-        info = archive.metadata(folder)
-        info.update(status="imported", finished=time.time())
-        archive.write(folder, info)
-        return audio.recording_tracks(folder)
-    finally:
-        temp.unlink(missing_ok=True)
+        folder = audio.new_recording("Meeting", days)
+        temp = folder / "import.partial"
+        try:
+            with temp.open("xb") as out:
+                os.fchmod(out.fileno(), 0o600)
+                remaining = size
+                while remaining:
+                    check(stop)
+                    data = src.read(min(remaining, 1024 * 1024))
+                    if not data:
+                        raise ValueError(wave_io.BAD_FILE)
+                    out.write(data)
+                    remaining -= len(data)
+                out.flush()
+                os.fsync(out.fileno())
+            check(stop)
+            if wave_io.identity(src) != signature or src.read(1):
+                raise ValueError("The WAV changed while copying. Save it first and try again.")
+            with wave_io.checked(temp):
+                pass
+            temp.replace(folder / "Recording.wav")
+            info = archive.metadata(folder)
+            info.update(status="imported", finished=time.time())
+            archive.write(folder, info)
+            return audio.recording_tracks(folder)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+MAX_RECORD = 128 * 1024**2
+
+
+class Unreadable(ValueError):
+    def __init__(self):
+        super().__init__(
+            "Cannot read this revision. Open Projects → History to restore an earlier version."
+        )
 
 
 def pack(data):
-    return zlib.compress(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode(), level=2)
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
+    if len(raw) > MAX_RECORD:
+        raise ValueError("This meeting record is too large. Use a new project.")
+    return zlib.compress(raw, level=2)
 
 
 def unpack(data):
-    return json.loads(zlib.decompress(data))
+    try:
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(data, MAX_RECORD + 1)
+        if not decoder.eof or decoder.unused_data or len(raw) > MAX_RECORD:
+            raise ValueError()
+        return json.loads(raw)
+    except (TypeError, ValueError, zlib.error, RecursionError) as exc:
+        raise Unreadable() from exc
+
+
+def document(data):
+    """Check the fields used for GTK text offsets and evidence before presenting a revision."""
+
+    def text(v):
+        if not isinstance(v, str) or "\0" in v:
+            return False
+        v.encode("utf-8")
+        return True
+
+    def offset(v, limit):
+        return type(v) is int and 0 <= v <= limit
+
+    doc = unpack(data)
+    try:
+        if not isinstance(doc, dict) or not all(text(doc[k]) for k in ("text", "notes", "memo")):
+            raise Unreadable()
+        if not isinstance(doc["links"], list) or not isinstance(doc["evidence"], list):
+            raise Unreadable()
+        identifiers = {}
+        for link in doc["links"]:
+            if not (
+                all(text(link[k]) for k in ("id", "source", "time", "path"))
+                and link["id"]
+                and link["id"] not in identifiers
+                and offset(link["offset"], len(doc["text"]))
+                and speakers.stamp(speakers.seconds(link["time"])) == link["time"]
+            ):
+                raise Unreadable()
+            identifiers[link["id"]] = link["offset"]
+        for item in doc["evidence"]:
+            if not (
+                text(item["category"])
+                and text(item["uid"])
+                and offset(item["offset"], len(doc["text"]))
+                and (not item["uid"] or identifiers.get(item["uid"]) == item["offset"])
+                and offset(item["start"], len(doc["notes"]))
+                and offset(item["end"], len(doc["notes"]))
+                and item["start"] < item["end"]
+            ):
+                raise Unreadable()
+    except (KeyError, TypeError, IndexError, ValueError, OverflowError) as exc:
+        raise Unreadable() from exc
+    return doc
 
 
 def blank():
@@ -119,14 +191,52 @@ def append_transcript(doc, text, tracks):
     return {**doc, "text": prefix + text, "links": doc["links"] + links}
 
 
+class InUse(RuntimeError):
+    """A different Codi session owns the meeting library."""
+
+
 class Store:
     """Short independent transactions keep audio workers away from GTK state."""
 
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, reserve=False):
         self.root = paths.private(root or paths.DATA / "meetings")
         self.path = self.root / "projects.sqlite3"
-        if self.path.is_symlink():
-            raise RuntimeError("Choose a private folder for meeting data.")
+        self._lease = None
+        if reserve:
+            self.reserve()
+        try:
+            self._init()
+        except BaseException:
+            self.release()
+            raise
+
+    def reserve(self):
+        if self._lease:
+            return
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            os.close(fd)
+            if isinstance(exc, BlockingIOError):
+                raise InUse("Close the other Codi session and reopen to use Meeting.") from exc
+            raise
+        self._lease = weakref.finalize(self, os.close, fd)
+
+    def release(self):
+        if self._lease:
+            self._lease()
+            self._lease = None
+
+    def _init(self):
+        try:
+            info = self.path.lstat()
+        except FileNotFoundError:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+        else:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                raise RuntimeError("Choose a private file for meeting data.")
         with self.session() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS projects(
@@ -153,6 +263,8 @@ class Store:
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys = ON")
+            db.execute("PRAGMA trusted_schema = OFF")
+            db.execute("PRAGMA synchronous = FULL")
             with db:
                 yield db
         finally:
@@ -199,9 +311,16 @@ class Store:
                 if needle and needle not in row["title"].casefold():
                     if not row["latest"]:
                         continue
-                    data = unpack(
-                        db.execute("SELECT data FROM revisions WHERE id=?", (row["latest"],)).fetchone()[0]
-                    )
+                    try:
+                        item = db.execute(
+                            "SELECT data FROM revisions WHERE id=? AND project=?",
+                            (row["latest"], row["id"]),
+                        ).fetchone()
+                        if not item:
+                            continue
+                        data = document(item[0])
+                    except Unreadable:
+                        continue
                     if all(needle not in data[k].casefold() for k in ("text", "memo", "notes")):
                         continue
                 yield dict(row)
@@ -239,7 +358,14 @@ class Store:
                                WHERE project=? AND revisions.id=coalesce(?,projects.latest)""",
                 (key, revision),
             ).fetchone()
-            return unpack(row[0]) if row else blank()
+            if row:
+                return document(row[0])
+            if (
+                revision is not None
+                or db.execute("SELECT 1 FROM projects WHERE id=? AND latest IS NOT NULL", (key,)).fetchone()
+            ):
+                raise Unreadable()
+            return blank()
 
     def history(self, key):
         with self.session() as db:
@@ -272,10 +398,19 @@ class Store:
             ]
 
     def recover(self):
-        with self.session() as db:
-            db.execute("UPDATE jobs SET state='queued', message='Resuming' WHERE state='running'")
-            db.execute("UPDATE jobs SET state='saved',message='Recovered audio' WHERE state='recording'")
-        return {j["folder"] for j in self.jobs() if j["state"] in ("queued", "paused", "failed")}
+        temporary = self._lease is None
+        if temporary:
+            self.reserve()
+        try:
+            with self.session() as db:
+                db.execute("UPDATE jobs SET state='queued', message='Resuming' WHERE state='running'")
+                db.execute(
+                    "UPDATE jobs SET state='saved',message='Recovered audio' WHERE state='recording'"
+                )
+            return {j["folder"] for j in self.jobs() if j["state"] in ("queued", "paused", "failed")}
+        finally:
+            if temporary:
+                self.release()
 
     def state(self, job, status, message=""):
         with self.session() as db:
@@ -293,16 +428,31 @@ class Store:
             db.execute("DELETE FROM settings WHERE key='active' AND value=?", (key,))
 
 
-def tracks_for(job):
+def tracks_for(job, report=None):
     folder = paths.RECORDINGS / job["folder"]
     if not archive.safe(folder) or not folder.name == job["folder"]:
         raise ValueError("Audio is no longer in Recordings.")
     if job["take"] and archive.metadata(folder).get("id") != job["take"]:
         raise ValueError("The original recording is missing.")
-    tracks = audio.recording_tracks(folder)
+    recording = audio.recording_report(folder)
+    if report and recording.warning:
+        report(recording.warning)
+    tracks = recording.tracks
     if not tracks:
         raise ValueError("No playable tracks remain in this recording.")
     return tracks
+
+
+def signature_for(tracks):
+    parts = []
+    for label, path in sorted(tracks.items()):
+        info = path.stat()
+        parts.append((label, info.st_ino, info.st_size, info.st_mtime_ns))
+    return json.dumps(parts)
+
+
+def unchanged(job, signature):
+    return signature_for(tracks_for(job)) == signature
 
 
 class Checkpoint:
@@ -310,12 +460,7 @@ class Checkpoint:
 
     def __init__(self, store, job, tracks):
         self.store, self.job = store, job
-        self.signature = json.dumps(
-            [
-                (k, p.stat().st_ino, p.stat().st_size, p.stat().st_mtime_ns)
-                for k, p in sorted(tracks.items())
-            ]
-        )
+        self.signature = signature_for(tracks)
         with store.session() as db:
             current = db.execute(
                 "SELECT data FROM progress WHERE job=? AND key='signature'", (job,)

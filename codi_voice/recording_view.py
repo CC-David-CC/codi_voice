@@ -13,16 +13,6 @@ from . import archive, audio, engine, paths, policy
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row, style_button
 
 
-def _description(tracks):
-    size = 0
-    lengths = {}
-    for name, path in tracks.items():
-        with wave.open(str(path), "rb") as src:
-            lengths[name] = src.getnframes() / src.getframerate()
-        size += path.stat().st_size
-    return lengths, f"{' + '.join(tracks)}   ·   {size / 1e6:.1f} MB"
-
-
 class Player(Gtk.Box):
     """One local track at a time. Closing the dialog always stops playback."""
 
@@ -208,6 +198,8 @@ def recordings(owner):
     problem = add(body, label("", "notice"))
     problem.set_no_show_all(True)
     player.problem = problem
+    if owner.meetings.problem:
+        help_text.set_text(owner.meetings.problem + " Playback is available.")
 
     def open_location(directory):
         if not policy.allowed("files"):
@@ -232,7 +224,7 @@ def recordings(owner):
 
     def remove():
         item = listing.get_selected_row()
-        if item is None:
+        if item is None or not owner.meetings.store:
             return
         if any(
             j["folder"] == item.directory.name and j["state"] in ("queued", "running", "recording")
@@ -260,11 +252,13 @@ def recordings(owner):
         load_more()
 
     def changed(*_):
-        active = selected() is not None
-        transcribe.set_sensitive(active)
+        item = listing.get_selected_row()
+        active = item is not None
+        playable = active and bool(item.lengths)
+        transcribe.set_sensitive(playable and bool(owner.meetings.store))
         folder.set_sensitive(active)
-        delete.set_sensitive(active)
-        player.select(listing.get_selected_row())
+        delete.set_sensitive(active and bool(owner.meetings.store))
+        player.select(item if playable else None)
 
     position = 0
 
@@ -275,11 +269,14 @@ def recordings(owner):
             directory = dates[position]
             position += 1
             try:
-                tracks = audio.recording_tracks(directory)
-                if not tracks:
+                report = audio.recording_report(directory)
+                if not report.tracks and not (report.size and report.metadata):
                     continue
-                lengths, info = _description(tracks)
-                duration = audio.stamp(max(lengths.values()))
+                lengths = report.lengths
+                info = (
+                    f"{' + '.join(report.tracks) or 'No playable tracks'}   ·   {report.size / 1e6:.1f} MB"
+                )
+                duration = audio.stamp(max(lengths.values())) if lengths else "—"
             except OSError, EOFError, wave.Error, ValueError, ZeroDivisionError:
                 continue
             item = Gtk.ListBoxRow()
@@ -290,14 +287,16 @@ def recordings(owner):
             meta = add(box, column(5), True)
             when, _, mode = directory.name.partition(" - ")
             stamp = when[:10] + "   " + when[11:].replace(".", ":")
-            state = archive.metadata(directory)
+            state = report.metadata
             if state.get("status") in ("recovered", "interrupted"):
                 info += " · " + state["status"].capitalize()
             if state.get("days"):
                 info += f" · {state['days']} day retention"
             title = add(meta, label(f"{mode}    {stamp}", "recorded"))
             title.set_ellipsize(Pango.EllipsizeMode.END)
-            add(meta, label(info, "meta"))
+            add(meta, label(info, "meta", wrap=True)).set_max_width_chars(55)
+            if report.warning:
+                add(meta, label(report.warning, "notice", wrap=True)).set_max_width_chars(51)
             add(box, label(duration, "badge"))
             listing.add(item)
             found += 1
@@ -323,14 +322,14 @@ def recordings(owner):
     folder.set_visible(policy.allowed("files"))
     load_more()
     try:
-        if dlg.run() != Gtk.ResponseType.OK:
+        if dlg.run() != Gtk.ResponseType.OK or not owner.meetings.store:
             return False
         directory = selected()
     finally:
         player.stop()
         dlg.destroy()
     try:
-        tracks = audio.recording_tracks(directory) if directory else {}
+        tracks = audio.recording_report(directory).tracks if directory else {}
     except OSError:
         tracks = {}
     if not tracks:

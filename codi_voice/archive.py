@@ -62,28 +62,38 @@ def initialize(folder, mode, days=0):
         "status": "starting",
     }
     write(folder, info)
+    paths.sync_directory(folder.parent)
     return info
 
 
 @contextmanager
-def capturing(folder):
+def capturing(folder, sources=()):
     """Only a capture we started and marked can be automatically repaired."""
     folder = Path(folder)
     info = metadata(folder)
     if not info:
-        yield
+        yield {}
         return
     marker = folder / ".capturing"
     with marker.open("xb") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
+        info.update(sources=[s for s in sources if s in ("Microphone", "Computer")], stopped={})
+        write(folder, info)
         status = "interrupted"
         try:
-            yield
+            yield info
             status = "complete"
+        except OSError:
+            # A failed header write or final flush may leave audio beyond
+            # the checkpoint. Keep the marker for the next recovery pass.
+            status = None
+            raise
         finally:
-            info.update(status=status, finished=time.time())
-            write(folder, info)
-            marker.unlink(missing_ok=True)
+            if status is not None:
+                info.update(status=status, finished=time.time())
+                write(folder, info)
+                marker.unlink(missing_ok=True)
+                paths.sync_directory(folder)
 
 
 def repair_wav(file):
@@ -102,6 +112,8 @@ def repair_wav(file):
             return False
         os.pwrite(fd, struct.pack("<I", size + 36), 4)
         os.pwrite(fd, struct.pack("<I", size), 40)
+        if size + 44 != meta.st_size:
+            os.ftruncate(fd, size + 44)
         os.fsync(fd)
         return True
     finally:
@@ -122,6 +134,7 @@ def recover(folder):
         info.update(status="recovered" if any(results) else "interrupted", finished=time.time())
         write(folder, info)
         marker.unlink(missing_ok=True)
+        paths.sync_directory(folder)
         return any(results)
 
 

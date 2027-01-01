@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import threading
 import time
@@ -143,7 +144,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.choose("Dictate", initial=True)
         self.show()
         self.push.configure()
-        if self.meetings.recovered:
+        if self.meetings.problem:
+            self.info(self.meetings.problem)
+        elif self.meetings.recovered:
             self.info("Recovered unfinished audio. Open Recordings to listen or transcribe.")
 
     def _build(self):
@@ -558,9 +561,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.pin_button.set_sensitive(
             not self.busy and self.frame is not None and bool(can_review or self.point)
         )
-        self.mic.set_sensitive(not self.busy or self.recording or self.talk.speaking)
+        locked = self.mode == "Meeting" and bool(self.meetings.recovery)
+        self.draft.set_editable(not self.busy and not locked)
+        self.file_button.set_sensitive(not self.busy and not locked)
+        self.mic.set_sensitive(not locked and (not self.busy or self.recording or self.talk.speaking))
 
     def choose(self, mode, initial=False):
+        if mode == "Meeting" and self.meetings.problem and not self._choosing:
+            self.tabs[mode].set_active(False)
+            self.info(self.meetings.problem)
+            return
         if (mode == "Screen" and not policy.allowed("screen")) or (
             mode == "Chats" and not policy.current.providers
         ):
@@ -601,7 +611,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.chat.enter()
             return
         self.info(
-            self.talk.memory.warning
+            self.meetings.recovery
+            if mode == "Meeting" and self.meetings.recovery
+            else self.talk.memory.warning
             if mode == "Talk" and self.talk.memory.warning
             else "This profile allows typed input only."
             if not policy.allowed("microphone")
@@ -673,6 +685,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.subtext.set_text(
                 f"Snapshot of {self.frame.target.app}. Choose again after the screen changes."
             )
+        if mode == "Meeting" and self.meetings.recovery:
+            hint = self.meetings.recovery
+            self.subtext.set_text("Use Projects to review saved versions, or start a new meeting.")
         self.prompt.set_text(hint)
         self.draft.get_accessible().set_description(hint)
         self.kicker.set_text(
@@ -869,6 +884,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.info("Could not save a bookmark. Recording continues.")
 
     def toggle_mic(self):
+        if self.mode == "Meeting" and self.meetings.recovery:
+            self.info(self.meetings.recovery)
+            return
         if not policy.allowed("microphone"):
             self.info("Microphone access is disabled in this profile.")
             return
@@ -913,7 +931,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             try:
                 meeting_location = audio.new_recording(mode, self.options["meeting_days"])
                 meeting_job = self.meetings.attach(meeting_location, recording=True)
-            except OSError, ValueError, RuntimeError:
+            except OSError, ValueError, RuntimeError, sqlite3.Error:
                 self.info("Could not reserve a meeting folder. Check your storage.")
                 return
         auto = self.mode == "Talk" and policy.allowed("hands_free") and self.hands.get_active()
@@ -1097,7 +1115,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             if self.mode == "Dictate":
                 self.paste_back()
             elif self.mode == "Meeting":
-                self.meetings.flush()
+                if self.meetings.recovery or not self.meetings.flush():
+                    return
                 text = read(self.draft)
                 links = self.names.snapshot()
 
@@ -1163,7 +1182,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job("Speaking. The microphone is off.", lambda s, _: self.speaker.speak(text, s), done)
 
     def import_wav(self):
-        if not policy.allowed("files"):
+        if not policy.allowed("files") or self.meetings.recovery:
             return
         dialog_ = Gtk.FileChooserNative.new(
             "Open recording", self, Gtk.FileChooserAction.OPEN, "Open", "Cancel"
@@ -1184,7 +1203,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
     def transcribe_tracks(self, tracks):
         if self.mode == "Meeting" and tracks:
-            self.meetings.attach(next(iter(tracks.values())).parent)
+            if self.meetings.recovery:
+                self.info(self.meetings.recovery)
+                return
+            try:
+                self.meetings.attach(next(iter(tracks.values())).parent)
+            except OSError, ValueError, RuntimeError, sqlite3.Error:
+                self.info("Could not queue this audio. Check storage and try again from Recordings.")
 
     def copy(self):
         text = self.last_reply() or read(self.draft)

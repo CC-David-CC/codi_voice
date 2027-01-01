@@ -88,6 +88,9 @@ def check(folder):
                 with wave.open(str(path), "rb") as f:
                     durations[name] = round(f.getnframes() / 16000, 3)
             print("Durations after unplug", durations)
+            report = audio.recording_report(location)
+            assert report.tracks == tracks and "Microphone disconnected at" in report.warning
+            print("Saved warning", report.warning)
             assert durations[audio.PLAYBACK] - durations[audio.MIC] > 0.28
             assert durations[audio.MIC] > 0
             assert not streams("source-outputs")

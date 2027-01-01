@@ -117,6 +117,10 @@ class RecordingHealth(unittest.TestCase):
                 notify=warnings.append,
             )
         self.assertIn("Microphone stalled", warnings[0])
+        report = audio.recording_report(self.folder)
+        self.assertIn("Microphone stalled at", report.warning)
+        self.assertEqual(set(report.tracks), {audio.MIC, audio.PLAYBACK})
+        self.assertNotIn("pc", json.dumps(report.metadata, sort_keys=True))
         self.assertEqual(set(snapshots[-1]), {audio.PLAYBACK})
         self.assertEqual(set(audio.recording_tracks(self.folder)), {audio.MIC, audio.PLAYBACK})
 

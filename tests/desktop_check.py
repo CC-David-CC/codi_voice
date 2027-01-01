@@ -167,6 +167,15 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_STORAGE"):
+        from tests import storage_ui
+
+        w = VoiceWindow(a)
+        activate(w)
+        storage_ui.check(w, pump, args.output, save_window)
+        w.close()
+        print("Desktop smoke passed for storage")
+        return
     if os.getenv("CODI_TEST_INPUT"):
         from tests import input_ui
 
@@ -363,6 +372,9 @@ def main():
     work_ui.check(w, args.output, pump, save_window)
     shared_ui.check(w, args.output, pump, save_window, activate)
     shared_ui.managed(w, args.output, pump, save_window, activate)
+    from tests import storage_ui
+
+    storage_ui.check(w, pump, args.output, save_window)
     w.close()
     test.destroy()
     print("Desktop smoke passed")

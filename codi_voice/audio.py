@@ -8,15 +8,15 @@ import os
 import selectors
 import shutil
 import subprocess as sp
-import tempfile
 import time
 import wave
 from collections import deque
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, diarize, meeting_asr, paths, policy, speakers
+from . import archive, diarize, meeting_asr, paths, policy, speakers, wave_io
 from .capture_state import RESERVE, Controls
 from .engine import check, terminate, transcribe
 from .speakers import stamp
@@ -25,8 +25,8 @@ from .speech_gate import VoiceGate as VoiceGate
 
 RATE = 16000
 WINDOW = 36
-MEETING_LIMIT = 4 * 3600
-MAX_DURATION = MEETING_LIMIT + 5
+MEETING_LIMIT = wave_io.MEETING_LIMIT
+MAX_DURATION = wave_io.MAX_DURATION
 MAX_SPEAKERS = 20
 MIC = "Microphone"
 PLAYBACK = "Computer"
@@ -63,11 +63,61 @@ def recording_tracks(directory):
     return tracks
 
 
+@dataclass
+class Recording:
+    tracks: dict
+    lengths: dict
+    size: int
+    warning: str
+    metadata: dict
+
+
+def recording_report(directory):
+    """Keep a playable track available even when its companion is incomplete."""
+    empty = Recording({}, {}, 0, "", {})
+    if not archive.safe(directory) or (directory / ".capturing").exists():
+        return empty
+    state = archive.metadata(directory)
+    expected = state.get("sources")
+    lost = state.get("stopped")
+    if not isinstance(expected, list):
+        expected = []
+    if not isinstance(lost, dict):
+        lost = {}
+    warnings = []
+    valid = {}
+    lengths = {}
+    size = 0
+    for label in (MIC, PLAYBACK, "Recording"):
+        file = directory / (label + ".wav")
+        if file.is_symlink() or not file.is_file():
+            if label in expected:
+                warnings.append(f"{label} missing")
+            continue
+        size += file.stat().st_size
+        issue = lost.get(label)
+        try:
+            with wave_io.decoded(file) as stream:
+                seconds = stream.getnframes() / stream.getframerate()
+        except OSError, EOFError, wave.Error, ValueError:
+            warnings.append(f"{label} unreadable")
+            continue
+        lengths[label] = seconds
+        valid[label] = file
+        if issue in ("stalled", "disconnected"):
+            warnings.append(f"{label} {issue} at {stamp(seconds)}")
+    if state.get("end") == "storage":
+        warnings.append("Low storage stopped capture")
+    elif state.get("end") == "limit":
+        warnings.append("Time limit reached")
+    return Recording(valid, lengths, size, " · ".join(warnings), state)
+
+
 def play(path, start, stop, progress, *, seconds=None, device=""):
     """Seek in a WAV, streaming bounded PCM blocks to the selected local output."""
     check(stop)
     try:
-        with wave.open(str(path), "rb") as src, selectors.DefaultSelector() as selector:
+        with wave_io.decoded(path) as src, selectors.DefaultSelector() as selector:
             rate, channels = src.getframerate(), src.getnchannels()
             if src.getsampwidth() != 2 or channels not in (1, 2) or not 8000 <= rate <= 192000:
                 raise ValueError("Unsupported recording format.")
@@ -98,8 +148,8 @@ def play(path, start, stop, progress, *, seconds=None, device=""):
                         continue
                     if not pending:
                         pending = src.readframes(min(left, 4096))
-                        if not pending:
-                            break
+                        if not pending or len(pending) % (channels * 2):
+                            raise ValueError(wave_io.BAD_FILE)
                         left -= len(pending) // (channels * 2)
                     try:
                         pending = pending[os.write(fd, pending) :]
@@ -188,6 +238,11 @@ def inputs(system_audio, microphone="", output="", *, stop=None, notify=None):
     return devices
 
 
+def _sync_wav(stream):
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
 def capture(
     folder,
     devices,
@@ -231,8 +286,7 @@ def capture(
         raise RuntimeError("Free some disk space before recording. Your older audio is in Recordings.")
     start = time.monotonic()
     with ExitStack() as stack:
-        if not temporary:
-            stack.enter_context(archive.capturing(folder))
+        journal = {} if temporary else stack.enter_context(archive.capturing(folder, devices))
         multiplexer = stack.enter_context(selectors.DefaultSelector())
         for label, device in devices.items():
             check(stop)
@@ -244,10 +298,16 @@ def capture(
             else:
                 path = Path(folder) / (label + ".wav")
                 raw = stack.enter_context(path.open("xb"))
+                # ExitStack closes the WAV header first, syncs it and its
+                # final samples, then closes the underlying file handle.
+                stack.callback(_sync_wav, raw)
             os.fchmod(raw.fileno(), 0o600)
             output = stack.enter_context(wave.open(raw, "wb"))
             output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
             output.writeframes(b"")
+            if not temporary:
+                _sync_wav(raw)
+                paths.sync_directory(path.parent)
             proc = sp.Popen(
                 [paths.PCM, "record", device, str(RATE), "1", label],
                 stdin=sp.DEVNULL,
@@ -264,6 +324,7 @@ def capture(
 
         def lost(label, reason="disconnected"):
             proc, writer, _ = channels[label]
+            journal.setdefault("stopped", {})[label] = reason
             multiplexer.unregister(proc.stdout)
             alive.remove(label)
             if not alive:
@@ -294,6 +355,7 @@ def capture(
                 for health in controls.health.values():
                     health.last_sound = elapsed
             if (elapsed if paused_at is None else paused_at) - paused_time >= limit:
+                journal["end"] = "limit"
                 if notify:
                     notify("Recording reached the time limit. Audio saved.")
                 break
@@ -307,12 +369,13 @@ def capture(
                 flush_at = elapsed + 2.0
                 free = shutil.disk_usage(folder).free
                 if free < RESERVE:
+                    journal["end"] = "storage"
                     if notify:
                         notify("Low disk space. Recording ended early. Audio saved.")
                     break
             for key, _ in multiplexer.select(0.08):
                 label = key.data
-                proc, output, _ = channels[label]
+                proc, output, stream = channels[label]
                 block = os.read(key.fd, 8192)
                 if not block:
                     lost(label)
@@ -327,6 +390,11 @@ def capture(
                 if not block:
                     continue
                 output.writeframesraw(block)
+                # Retain complete frames in the kernel between header checkpoints.
+                # A large Python write buffer could otherwise lose the entire tail
+                # on a process crash. Keep disk sync on its two-second cadence.
+                if not temporary:
+                    stream.flush()
                 if label == MIC:
                     if turn is not None:
                         if turn.feed(block, preview):
@@ -495,10 +563,11 @@ def recognize(
         raise ValueError("Select Auto or the number of speakers.")
     turns = {}
     with ExitStack() as stack:
-        folder = stack.enter_context(tempfile.TemporaryDirectory(dir=paths.CACHE))
-        clip = Path(folder) / "clip.wav"
+        # Short working clips have no directory entry, even if Codi crashes.
+        buf = stack.enter_context(os.fdopen(os.memfd_create("codi-clip", os.MFD_CLOEXEC), "w+b"))
+        clip = buf.fileno()
         try:
-            files = {k: stack.enter_context(wave.open(str(f), "rb")) for k, f in tracks.items()}
+            files = {k: stack.enter_context(wave_io.decoded(f)) for k, f in tracks.items()}
         except (EOFError, wave.Error) as e:
             raise ValueError("Choose a 16-bit PCM WAV recording.") from e
         duration = max(f.getnframes() / f.getframerate() for f in files.values())
@@ -550,12 +619,20 @@ def recognize(
                 continue
             if meeting:
                 progress(f"Transcribing {stamp(at)} of {stamp(duration)} · {label}")
-            with wave.open(str(clip), "wb") as out:
+            buf.seek(0)
+            buf.truncate()
+            with wave.open(buf, "wb") as out:
                 out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                 out.writeframes(raw)
+            buf.seek(0)
             if parakeet:
                 result = stage(
-                    f"v1:parakeet:{label}:{at}:{len(raw)}", meeting_asr.recognize, clip, seconds, stop, cpu
+                    f"v1:parakeet:{label}:{at}:{len(raw)}",
+                    meeting_asr.recognize,
+                    Path(f"/proc/self/fd/{clip}"),
+                    seconds,
+                    stop,
+                    cpu,
                 )
                 if result:
                     engines.add("Parakeet " + ("CPU" if result["device"] == "cpu" else "GPU"))

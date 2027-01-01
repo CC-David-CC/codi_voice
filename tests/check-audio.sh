@@ -57,6 +57,8 @@ elif [[ ${1:-} == --dictation ]]; then
     bash tests/check-gui.sh "$2"
 elif [[ ${1:-} == --devices ]]; then
     "$py" -um tests.device_check
+elif [[ ${1:-} == --crash ]]; then
+    "$py" -um tests.crash_check
 elif [[ ${1:-} == --talk ]]; then
     "$py" -um tests.talk_check
 elif [[ ${1:-} == --capture ]]; then

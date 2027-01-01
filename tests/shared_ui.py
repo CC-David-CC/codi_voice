@@ -67,11 +67,17 @@ def check(w, output, pump, save_window, activate):
 
 def managed(w, output, pump, save_window, activate):
     """Check hidden controls and direct callbacks on the same synthetic desktop."""
-    from codi_voice import bridge, desktop
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from codi_voice import bridge, desktop, paths
     from codi_voice.window import VoiceWindow
 
     config = policy.parse('{"version":1,"profile":"managed","recording_days":7}')
     with (
+        TemporaryDirectory() as home,
+        patch.object(paths, "DATA", Path(home)),
+        patch.object(paths, "RECORDINGS", paths.private(Path(home) / "recordings")),
         patch.object(policy, "current", config),
         patch.object(bridge, "connect") as connect,
         patch.object(audio, "inputs") as mic,
@@ -108,6 +114,7 @@ def managed(w, output, pump, save_window, activate):
             except PermissionError:
                 pass
         view.choose("Meeting")
+        assert view.mode == "Meeting"
         assert not view.file_button.get_visible() and not view.system_audio.get_visible()
         view.choose("Talk")
         assert not view.hands.get_visible()

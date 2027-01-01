@@ -15,20 +15,39 @@ from .ui_parts import put, read
 class Meetings:
     def __init__(self, owner):
         self.owner = owner
-        self.store = projects.Store()
-        self.key = self.store.active()
+        self.store = None
+        self.problem = ""
+        self.recovery = ""
+        self.key = None
         self.loading = False
         self.timer = None
         self.job = None
         self.token = None
         self.pending = []
+        self.retry = False
+        self.completed = None
+        self.states = {}
         self.evidence = []
         self.categories = {}
         self.memo = ""
         self.dirty = False
         self.open_dialog = False
-        protected = self.store.recover()
-        self.recovered = archive.maintain(protected)
+        self.recovered = []
+        try:
+            self.store = projects.Store(reserve=True)
+            self.key = self.store.active()
+            protected = self.store.recover()
+            self.recovered = archive.maintain(protected)
+        except (OSError, RuntimeError, sqlite3.Error) as exc:
+            if self.store:
+                self.store.release()
+            self.store = self.key = None
+            self.problem = (
+                str(exc)
+                if isinstance(exc, projects.InUse)
+                else ("Meetings unavailable. Check storage and the meeting database before reopening Codi.")
+            )
+            return
         GLib.idle_add(self.next_job)
 
     def ensure(self):
@@ -39,12 +58,15 @@ class Meetings:
 
     def title(self):
         if self.owner.mode == "Meeting":
-            value = self.store.title(self.key) if self.key else ""
+            try:
+                value = self.store.title(self.key) if self.key else ""
+            except sqlite3.Error:
+                value = ""
             self.owner.heading.set_text(value or "Meeting transcript")
             self.owner.heading.get_accessible().set_description(value or "New meeting")
 
     def change(self):
-        if self.loading or self.owner.mode != "Meeting":
+        if self.loading or self.recovery or self.owner.mode != "Meeting":
             return
         self.dirty = True
         if self.evidence:
@@ -74,7 +96,7 @@ class Meetings:
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None
-        if self.loading or self.owner.mode != "Meeting":
+        if self.loading or self.recovery or self.owner.mode != "Meeting":
             return True
         if self.categories:
             w = self.owner
@@ -90,15 +112,31 @@ class Meetings:
             self.store.save(self.ensure(), doc, reason)
             self.dirty = False
             return True
+        except ValueError as exc:
+            self.owner.info(str(exc))
+            return False
         except OSError, sqlite3.Error:
             self.owner.info("Could not save this meeting. Check storage or export your text.")
             return False
 
     def load(self, key):
+        try:
+            self.store.select(key)
+            doc = self.store.read(key) if key else projects.blank()
+        except projects.Unreadable as exc:
+            self.present(key, projects.blank(), str(exc))
+        except sqlite3.Error, OSError:
+            self.present(key, projects.blank(), "Cannot open this project. Check storage and reopen it.")
+        else:
+            self.present(key, doc)
+        if self.recovery:
+            self.owner.info(self.recovery)
+        return not self.recovery
+
+    def present(self, key, doc, recovery=""):
         self.key = key
-        self.store.select(key)
+        self.recovery = recovery
         w = self.owner
-        doc = self.store.read(key) if key else projects.blank()
         self.loading = True
         try:
             w.names.restore([])
@@ -117,8 +155,7 @@ class Meetings:
         self.title()
 
     def new(self):
-        if self.flush():
-            self.load(None)
+        if self.flush() and self.load(None):
             self.owner.info("New meeting. Reopen earlier work in Projects.")
 
     def options(self):
@@ -132,7 +169,8 @@ class Meetings:
         )
 
     def attach(self, folder, recording=False):
-        self.flush()
+        if not self.store or self.recovery or not self.flush():
+            raise RuntimeError("Could not save this project. Check available storage.")
         key = self.ensure()
         job = self.store.attach(key, folder, self.options(), "recording" if recording else "queued")
         if not recording:
@@ -140,17 +178,35 @@ class Meetings:
         return job
 
     def captured(self, job, transcribe):
-        self.store.state(job, "queued" if transcribe else "saved")
-        if transcribe:
-            self.next_job()
+        self.states[job] = "queued" if transcribe else "saved"
+        self.next_job()
+
+    def blocked(self):
+        self.retry = True
+        button = self.owner.work_button
+        button.set_label("Retry save")
+        button.get_accessible().set_description("Retry saving the pending meeting after checking storage")
+        button.show()
+        self.owner.info("Meeting save failed. Check storage and tap Retry save. Keep Codi open.")
 
     def next_job(self):
         w = self.owner
-        if self.job or w.closing:
+        if self.retry or w.closing or not self.store:
             return False
-        jobs = self.store.jobs()
-        self.pending = [j for j in jobs if j["state"] in ("queued", "paused", "failed")]
-        next_one = next((j for j in self.pending if j["state"] == "queued"), None)
+        try:
+            for job, state in list(self.states.items()):
+                self.store.state(job, state)
+                del self.states[job]
+            if self.job:
+                return False
+            jobs = self.store.jobs()
+            self.pending = [j for j in jobs if j["state"] in ("queued", "paused", "failed")]
+            next_one = next((j for j in self.pending if j["state"] == "queued"), None)
+            if next_one:
+                self.store.state(next_one["id"], "running")
+        except OSError, sqlite3.Error:
+            self.blocked()
+            return False
         if not next_one:
             w.work_button.set_visible(bool(self.pending))
             if self.pending:
@@ -161,7 +217,6 @@ class Meetings:
             return False
         item = self.job = next_one
         token = self.token = threading.Event()
-        self.store.state(item["id"], "running")
         w.work_button.show()
         self.progress("Preparing audio", item)
 
@@ -169,9 +224,9 @@ class Meetings:
             result = None
             error = ""
             try:
-                tracks = projects.tracks_for(item)
-                cache = projects.Checkpoint(self.store, item["id"], tracks)
                 reports = []
+                tracks = projects.tracks_for(item, reports.append)
+                cache = projects.Checkpoint(self.store, item["id"], tracks)
                 text = audio.recognize(
                     tracks,
                     token,
@@ -181,7 +236,7 @@ class Meetings:
                     report=reports.append,
                     **json.loads(item["options"]),
                 )
-                result = (text, tracks, reports[0] if reports else "")
+                result = (text, tracks, " · ".join(reports), cache.signature)
             except engine.Cancelled:
                 pass
             except (ValueError, RuntimeError) as exc:
@@ -194,7 +249,7 @@ class Meetings:
         return False
 
     def progress(self, message, item):
-        if self.job is item and not self.owner.closing:
+        if self.job is item and not self.owner.closing and not self.retry:
             self.owner.work_button.set_label("Pause job")
             self.owner.work_button.get_accessible().set_description(message)
             if not self.owner.busy and self.owner.mode == "Meeting" and self.key == item["project"]:
@@ -202,11 +257,19 @@ class Meetings:
         return False
 
     def toggle(self):
-        if self.job:
+        if self.retry:
+            self.retry = False
+            if self.completed:
+                self.finished(*self.completed)
+            else:
+                self.next_job()
+                if self.job and not self.retry:
+                    self.progress("Processing meeting", self.job)
+        elif self.job:
             self.token.set()
             self.owner.work_button.set_label("Pausing…")
         elif self.pending:
-            self.store.state(self.pending[0]["id"], "queued")
+            self.states[self.pending[0]["id"]] = "queued"
             self.next_job()
 
     def finished(self, item, result, error):
@@ -225,24 +288,37 @@ class Meetings:
                 w.info(error or "Meeting paused. Completed clips are saved.")
             else:
                 current = key == self.key and w.mode == "Meeting"
+                text, tracks, summary, signature = result
                 if current and not self.flush():
-                    self.store.state(uid, "paused")
-                else:
-                    text, tracks, summary = result
+                    self.completed = (item, result, error)
+                    self.blocked()
+                    return False
+                try:
+                    if not projects.unchanged(item, signature):
+                        raise ValueError("The audio changed. Check Recordings before transcribing again.")
                     doc = projects.append_transcript(self.store.read(key), text, tracks)
+                except ValueError as exc:
+                    self.store.state(uid, "failed", str(exc)[:160])
+                    w.info(str(exc)[:160])
+                else:
                     if self.store.save(key, doc, "Added recording", job=uid, summary=summary):
                         if current:
-                            self.load(key)
+                            self.present(key, doc)
                         if not w.busy:
                             w.info(
                                 "Saved · " + summary
                                 if current and summary
-                                else f"Transcript saved in {self.store.title(key)}. Review words and speakers."
+                                else "Meeting transcript saved. Review words and speakers in Projects."
                             )
-        except OSError, sqlite3.Error, ValueError:
-            w.info("Could not save transcript. Resume the job after checking storage.")
-            self.store.state(uid, "failed", "Check storage.")
+        except OSError, sqlite3.Error:
+            self.completed = (item, result, error)
+            self.blocked()
+            return False
+        self.completed = None
         self.job = self.token = None
+        if self.retry:
+            self.blocked()
+            return False
         self.next_job()
         return False
 
@@ -251,3 +327,5 @@ class Meetings:
         if self.token:
             # Leave the durable job in 'running' so the next launch resumes it.
             self.token.set()
+        elif self.store and not self.owner.recording:
+            self.store.release()

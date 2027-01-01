@@ -10,6 +10,7 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from unittest.mock import patch
 
 from codi_voice import audio, engine, speakers
 
@@ -17,6 +18,11 @@ from codi_voice import audio, engine, speakers
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=int, default=8)
+    parser.add_argument(
+        "--auto-stop",
+        action="store_true",
+        help="Require Codi to stop the recorder at the specified time limit",
+    )
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--playback-fixture", type=Path, help="Use a different signal for computer sound")
     parser.add_argument(
@@ -32,8 +38,12 @@ def main():
         help="Check the speech pipeline with this number of synthetic voices.",
     )
     args = parser.parse_args()
-    if not 6 <= args.seconds < audio.MEETING_LIMIT:
-        parser.error("Test duration must be 6 seconds or longer and below the meeting limit.")
+    if not 6 <= args.seconds <= audio.MEETING_LIMIT or (
+        args.seconds == audio.MEETING_LIMIT and not args.auto_stop
+    ):
+        parser.error(
+            "Test duration must be between 6 seconds and four hours. Use --auto-stop at four hours."
+        )
     if args.transcribe is not None and not 1 <= args.transcribe <= audio.MAX_SPEAKERS:
         parser.error("Select an expected speaker count between 1 and 20.")
     if args.project and args.transcribe is None:
@@ -42,6 +52,10 @@ def main():
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     assert subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() == "qa_output"
     with tempfile.TemporaryDirectory(prefix="capture-check-") as tmp, ExitStack() as stack:
+        if args.auto_stop and args.seconds < audio.MEETING_LIMIT:
+            stack.enter_context(patch.object(audio, "MEETING_LIMIT", args.seconds))
+        deadline = args.seconds + (8 if args.auto_stop else 0)
+        notices = []
         if args.project:
             from tests.project_run import Trial
 
@@ -82,6 +96,7 @@ def main():
                 readings,
                 meeting=True,
                 controls=trial.controls if args.project else None,
+                notify=notices.append,
             )
 
             def feed(sink):
@@ -111,7 +126,7 @@ def main():
             try:
                 while not recording.done():
                     elapsed = time.monotonic() - start
-                    if elapsed >= args.seconds:
+                    if elapsed >= deadline:
                         break
                     for task in feeds:
                         if task.done():
@@ -127,7 +142,7 @@ def main():
                             trial.mark()
                         assert min(saved) >= elapsed - 6
                         next_report = (int(elapsed) // 300 + 1) * 300
-                    done.wait(min(1, args.seconds - elapsed))
+                    done.wait(min(1, deadline - elapsed))
             finally:
                 done.set()
             tracks = recording.result(timeout=10)
@@ -136,6 +151,9 @@ def main():
                     task.result(timeout=8)
                 except BrokenPipeError:
                     pass
+        if args.auto_stop:
+            assert any("time limit" in message for message in notices), notices
+            print("Automatic stop verified at", args.seconds, "seconds.", flush=True)
         assert set(tracks) == set(devices)
         assert all(value > 0.05 for value in levels.values())
         for key, path in tracks.items():
