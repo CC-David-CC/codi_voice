@@ -30,6 +30,8 @@ The microphone and speech playback use anonymous [Linux memory files](https://ma
 
 Shared keeps **Large text** and **Contrast** in the current window. Personal and managed users can choose **Settings → Reading**. Codi follows GTK's HighContrast theme and disabled animations. Reduced motion stops the idle waveform and custom swipe inertia. Live meters still update. Use [keyboard navigation](../README.md#reading-keyboard-and-touch) to change panes, navigate evidence and leave an embedded terminal.
 
+[Numbered controls](../README.md#numbered-controls) require both screen and control permissions. A short-lived local AT-SPI reader matches the selected active window to a process and frame. It requests names, geometry and state for eligible controls, skipping editable fields, password fields and terminals. The desktop may expose sensitive names and the underlying snapshot may contain visible private information. Badges remain separate from that image. Enabling accessibility can also expose controls to other applications in the same login. Codi leaves that desktop switch to the user or administrator.
+
 Test your actual desktop magnification, screen reader, keyboard layout, hardware controls and input devices with users. In particular, check focus in native clients, spoken output routing and visibility of review dialogs. A window snapshot is still an image. The marker requires visual verification. Disable desktop control where the user cannot independently check a proposed click.
 
 ## Deployment policy

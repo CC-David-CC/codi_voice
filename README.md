@@ -20,7 +20,7 @@ On the same login, Shared and personal windows cannot be open together. For a ch
 | --- | --- |
 | **Dictate** | Tap **Start dictation**, wait for **Listening**, speak and tap **Finish**. Edit the draft, then copy it or review a paste into the previous app. |
 | **Talk** | Ask aloud or type a question. Turn on **Hands-free turns** to listen again after each spoken reply. Switching away disarms hands-free mode. |
-| **Screen** | Tap **Choose window**, select the app and check the preview. Type or dictate a question. **Change or recapture** updates the snapshot. Use **Mark control** to locate a button or tap the preview to select a point yourself. |
+| **Screen** | Tap **Choose window**, select the app and check the preview. Type or dictate a question. **Recapture** updates the snapshot. Say **Show numbers** to [choose a control](#numbered-controls) or tap the preview yourself. |
 | **Meeting** | With everyone's permission, record the microphone and optionally the computer's playback. You can also open a 16-bit mono or stereo PCM WAV or paste text. Tap a speaker to name them and a time to hear the original audio. |
 | **Chats** | Select a computer, project and account. Open the native terminal or switch to a readable transcript. You can dictate and review a message in either view. |
 
@@ -31,6 +31,16 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 **F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** opens a review of the text to save. Meeting projects save locally as you work. Use **New** to start a separate meeting.
 
 Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Screen mode uses individual snapshots.
+
+## Numbered controls
+
+1. In **Screen**, use **Choose window** and check the snapshot. Tap **Show numbers** or use the microphone to say “Show numbers.” **F8** starts and finishes each voice turn.
+2. Tap **Say a number**, say “Number three” and tap **Finish**. You can also tap a badge or list entry, or type a number and press Enter. **Next page** and **Previous page** work by voice, arrow buttons or Page Down and Page Up. **Back** returns to the original question.
+3. Check the red marker. **Cancel** is the default. **Click once** rechecks the target, control list and captured pixels before attempting one click. A change may require a new snapshot. The next action always needs a fresh review.
+
+![Choosing one of two reading lists in a test window](docs/numbered-controls.png)
+
+Numbers are local to the selected snapshot. Up to 60 visible, enabled controls with accessible names can appear, eight at a time. The picker uses Linux desktop accessibility. Some apps expose few or no controls. Use the normal preview to mark a point yourself. A spoken number never confirms a click. The personal profile saves the spoken takes just like other Screen questions.
 
 ## Reading, keyboard and touch
 
@@ -339,6 +349,7 @@ In **Chats**, choose the computer, project scope and account, then tap **Work**.
 | Try saying | What to expect |
 | --- | --- |
 | “What is Astra working on?” | Matches a worker, chat or project name and shows the latest reported update. Pick the intended job if several match. |
+| “Tell me what Astra is working on.” | After you tap **Ask**, Codi reads the matched worker’s update aloud. Choose a worker first if names overlap. |
 | “Which projects are waiting on me?” | Lists chats flagged by the server for input or approval. The original client owns its prompts. |
 | “Which GPU workers are waiting for instructions?” | Finds chats with GPU worker labels and a server request for input or approval. Try “Show all GPU workers” to include idle chats. |
 | “Read me the last three failed tests.” | Checks up to 120 recent events for recognizable failing test runs in the selected chat. Reports up to three test names or runner failures. A failed command alone does not prove a test failed. |

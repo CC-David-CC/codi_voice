@@ -190,6 +190,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_NUMBERS"):
+        from tests import number_ui
+
+        number_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for numbered controls")
+        return
     if os.getenv("CODI_TEST_QUOTATION"):
         from tests import quotation_ui
 

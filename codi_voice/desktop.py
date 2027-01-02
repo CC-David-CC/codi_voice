@@ -276,15 +276,20 @@ def paste(target: Target, text):
     policy.audit("paste")
 
 
-def reviewed_click(frame: Frame, point: Point):
-    """Do not remap coordinates across a window resize or changed content."""
+def same_snapshot(frame: Frame):
+    """Check the unmarked snapshot and identity before using local metadata."""
     policy.require("control")
-    if not point.can_confirm:
-        raise RuntimeError("Tap the preview to place this marker before confirming.")
-    fresh = capture()
+    fresh = capture(expected=frame.target)
     if fresh.target != frame.target or not frame.target.owner:
         raise RuntimeError("The window changed. Capture it again.")
     if fresh.pixbuf.get_pixels() != frame.pixbuf.get_pixels():
         raise RuntimeError("The screen changed. Capture it again and check the marker.")
+
+
+def reviewed_click(frame: Frame, point: Point):
+    """Do not remap coordinates across a window resize or changed content."""
+    if not point.can_confirm:
+        raise RuntimeError("Tap the preview to place this marker before confirming.")
+    same_snapshot(frame)
     _x_input(frame.target, point)
     policy.audit("click")

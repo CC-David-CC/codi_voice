@@ -2,7 +2,9 @@
 
 import os
 import subprocess
+import threading
 import time
+import wave
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +14,50 @@ from gi.repository import Gdk, GLib, Gtk
 from codi_voice import activity, bridge, engine, paths, work_view
 from codi_voice.ui_parts import put, read
 from tests.test_activity import Server
+
+
+def hear_status(dialog, pump, ready):
+    """Check the actual reply on an isolated sink with a disposable synthetic job."""
+    assert os.environ["PULSE_SERVER"].startswith("unix:/tmp/codi-audio.")
+    assert subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() == "qa_output"
+    raw, wav = paths.CACHE / "reply.raw", paths.CACHE / "reply.wav"
+    with (
+        patch.object(dialog.owner, "speaker", engine.Speaker()),
+        raw.open("wb") as output,
+        subprocess.Popen(
+            [
+                "parec",
+                "--device=qa_output.monitor",
+                "--raw",
+                "--rate=16000",
+                "--format=s16le",
+                "--channels=1",
+                "--latency-msec=40",
+            ],
+            stdout=output,
+        ) as monitor,
+    ):
+        try:
+            pump(0.25)
+            assert monitor.poll() is None
+            dialog.ask_button.clicked()
+            ready()
+            pump(0.45)
+        finally:
+            engine.terminate(monitor)
+    assert dialog.request and dialog.request.read and dialog.report, (
+        dialog.entry.get_text(),
+        dialog.status.get_text(),
+    )
+    assert dialog.report.head.chat.nickname == "Astra" and not dialog.action
+    pcm = raw.read_bytes()
+    assert len(pcm) > 32000
+    with wave.open(str(wav), "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", "pcm"))
+        stream.writeframes(pcm)
+    text = engine.transcribe(wav, threading.Event(), cpu=True)
+    assert "latest build" in text.casefold(), text
+    print("Verified spoken answer on private output", text)
 
 
 def voice(dialog, root, pump, ready, question, kind):
@@ -59,10 +105,14 @@ def voice(dialog, root, pump, ready, question, kind):
             dialog.status.get_text(),
         )
         assert dialog.filter == "all" and not dialog.request
-        dialog.ask_button.clicked()
-        ready()
-        if kind == "Astra":
-            assert dialog.report and dialog.report.head.chat.nickname == kind, (
+        print("Spoken Work transcript", dialog.entry.get_text())
+        if kind == "spoken":
+            hear_status(dialog, pump, ready)
+        else:
+            dialog.ask_button.clicked()
+            ready()
+        if kind in ("Astra", "spoken"):
+            assert dialog.report and dialog.report.head.chat.nickname == "Astra", (
                 dialog.entry.get_text(),
                 dialog.status.get_text(),
             )
@@ -106,7 +156,7 @@ def check(w, output, pump, save):
         dialog.reload()
 
         def ready():
-            end = time.monotonic() + 5
+            end = time.monotonic() + 25
             while dialog.busy:
                 assert time.monotonic() < end
                 pump(0.06)
@@ -138,6 +188,7 @@ def check(w, output, pump, save):
                     ("Which projects are waiting on me?", "waiting"),
                     ("What is Astra working on?", "Astra"),
                     ("Which GPU workers are waiting for instructions?", "gpu_waiting"),
+                    ("Tell me what Astra is working on.", "spoken"),
                 ):
                     voice(dialog, Path(os.environ["CODI_TEST_VOICE_ROOT"]), pump, ready, question, kind)
             ask("Which projects are waiting on me?")
@@ -157,6 +208,9 @@ def check(w, output, pump, save):
             assert dialog.filter == "gpu_waiting" and len(dialog.buttons) == 1
             dialog.filters["gpu"].clicked()
             assert dialog.filter == "gpu" and dialog.filters["gpu"].get_active()
+            ask("While his Astra working on,")
+            assert dialog.report.head.chat.nickname == "Astra"
+            assert not dialog.request.read and not dialog.action
             ask("What is Astra working on?")
             assert dialog.report.head.chat.nickname == "Astra"
             assert dialog.buttons[dialog.report.head.chat.key].get_active()

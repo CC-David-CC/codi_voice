@@ -55,6 +55,9 @@ if [[ ${1:-} == --soundcheck ]]; then
 elif [[ ${1:-} == --presence ]]; then
     export CODI_TEST_PRESENCE=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"
+elif [[ ${1:-} == --numbers ]]; then
+    export CODI_TEST_NUMBERS=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
+    bash tests/check-gui.sh "$2"
 elif [[ ${1:-} == --work ]]; then
     export CODI_TEST_WORK=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"

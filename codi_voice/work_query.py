@@ -22,7 +22,7 @@ def parse(text):
     found = re.fullmatch(r"(?:tell|ask|message) (?!me\b)(?:the )?(.{1,100}?) (?:to |that )(.+)", text, re.I)
     if found:
         return Request("draft", found[1], found[2])
-    query = text.casefold().replace("’", "'")
+    query = text.casefold().replace("’", "'").rstrip(",")
     read = bool(re.match(r"^(?:read|say|speak|tell me)\b", query))
     if re.search(r"\bwhen .{1,64}(?:finishes|is done|completes|ends|is finished)\b", query):
         who = re.search(r"\bwhen (.+?) (?:finishes|is done|completes|ends|is finished)\b", query)
@@ -61,6 +61,16 @@ def parse(text):
         return Request("changes", who[1] if who else "", read=read)
     if re.search(r"^(?:stop|cancel|interrupt)(?: |$)", query):
         return Request("stop", re.sub(r"^\w+\s*", "", query))
+    # Resolve a *named* status before matching the generic "is working"
+    # overview. Keep names literal and never use this path for assignments.
+    for pattern in (
+        r"(?:(?:tell|read) me |say |speak )?(?:what |how )?(.+?) is (?:currently )?(?:working on|doing|running)(?: now| today| right now)?",
+        r"(?:(?:tell|read) me |say |speak )?(?:what is|what's|what was) (.+?) (?:working on|doing|running)(?: now| today| right now)?",
+        r"(?:read(?: me)?|show(?: me)?|tell me|say|speak) (.+?)'s (?:latest )?(?:status|progress|update)",
+    ):
+        match = re.fullmatch(pattern, query)
+        if match and match[1] not in {"what", "who", "which", "everyone", "everybody"}:
+            return Request("status", match[1], read=read)
     if re.search(
         r"\b(working now|currently working|running (?:jobs|tasks|projects)|is working|is running|active (?:jobs|projects|workers|tasks))\b",
         query,
@@ -71,7 +81,6 @@ def parse(text):
     ):
         return Request("all", read=read)
     for pattern in (
-        r".*?(?:what is|what's|what was) (.+?) (?:working on|doing|running)",
         r".*?(?:how is|how's) (.+?)(?: doing| going)?",
         r".*?\b(?:status|progress|update) (?:of|for|on|from) (.+)",
         r"(?:show|find|check|open|read about) (.+)",
@@ -111,6 +120,14 @@ def recognition_hint(personal, board, limit=480):
     return ", ".join(names + ([personal.rstrip(".")] if personal else [])) + "."
 
 
+def voice_hint(personal, board):
+    """Include panel vocabulary only when the user's terms still fit."""
+    names = recognition_hint(personal, board)
+    topics = "Work status. Projects, GPU workers, approval, waiting, failed tests"
+    hint = f"{topics}, {names}" if names else topics + "."
+    return hint if len(hint.encode()) <= 480 else names
+
+
 def words(text):
     return " ".join(re.findall(r"\w+", text.replace("_", " ").casefold()))
 
@@ -131,6 +148,27 @@ def refers_to_selection(target):
         "the current task",
         "current job",
     }
+
+
+def resolve(request, entries, current=None):
+    """Recover only a silent status lookup when the question opening was garbled.
+
+    A short speech turn can lose the opening "what is", even with a
+    perfectly recognized nickname and ending. Never infer an instruction,
+    use a partial name, or start reading private results from this fallback.
+    """
+    result = matches(request.target, entries, current)
+    if result or request.kind != "status" or request.read or request.draft:
+        return result
+    question = request.target.casefold().replace("’", "'").rstrip(" .,!?")
+    tail = re.fullmatch(
+        r"(?:(?:what|what's|while|how|why|is|his|has|have|had|was|the) ){0,3}"
+        r"([^\W\d_][\w.-]{1,30}) (?:(?:is|been|currently) )?working on(?: (?:now|today))?",
+        question,
+    )
+    if not tail:
+        return ()
+    return tuple(chat for chat in entries if chat.nickname and chat.nickname.casefold() == tail[1])
 
 
 def matches(target, entries, current=None):

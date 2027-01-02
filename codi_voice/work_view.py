@@ -511,7 +511,7 @@ class Work:
         if request.kind in self.filters or request.kind in activity.GPU_FILTERS:
             self.reload(request.kind, request.read)
             return
-        matches = work_query.matches(request.target, self.board.entries, self.chosen)
+        matches = work_query.resolve(request, self.board.entries, self.chosen)
         if len(matches) == 1:
             if self.filter == "choice" or matches[0].key not in self.buttons:
                 self.select("all")
@@ -531,7 +531,13 @@ class Work:
             if self.pending
             else "Try its project, title or worker name. Check the computer and account above.",
         )
-        self.info("Nothing sent. Check the destination before using a draft.")
+        self.info(
+            "Nothing sent. Check the destination before using a draft."
+            if request.kind == "draft"
+            else "Choose the intended job, or edit the question and tap Ask again."
+            if choose
+            else "Try the worker’s name by itself, or choose a job below."
+        )
         self.sync()
 
     def read_result(self):
@@ -637,7 +643,7 @@ class Work:
         state.guard = presence.Guard()
         opts = self.owner.options.copy()
         hint = (
-            work_query.recognition_hint(self.owner.words.prompt(), self.board)
+            work_query.voice_hint(self.owner.words.prompt(), self.board)
             if policy.allowed("dictionary")
             else ""
         )

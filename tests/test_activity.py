@@ -212,6 +212,11 @@ class TestWork(unittest.TestCase):
         self.assertEqual(len(hint.split(", ")), 12)
         self.assertLessEqual(len(work_query.recognition_hint("é" * 236 + ".", many).encode()), 480)
         self.assertEqual(work_query.matches("Aster", board.entries), ())
+        hints = work_query.voice_hint("Qwen.", board)
+        self.assertTrue(hints.endswith("Astra, QCodex, Nova, Qwen."))
+        self.assertIn("GPU workers", hints)
+        self.assertNotIn("secret", hints)
+        self.assertEqual(work_query.voice_hint("é" * 239 + ".", board), "é" * 239 + ".")
 
     def test_status_and_code_evidence(self):
         status = activity.report(self.server, self.chat)
@@ -315,6 +320,13 @@ class TestWork(unittest.TestCase):
         for text, kind, subject in requests:
             value = work_query.parse(text)
             self.assertEqual((value.kind, value.target), (kind, subject))
+        for question in (
+            "Tell me what Astra is working on.",
+            "Read me Astra’s status.",
+            "Tell me what is Astra working on now?",
+        ):
+            self.assertEqual(work_query.parse(question), work_query.Request("status", "astra", read=True))
+        self.assertEqual(work_query.parse("Who is working now?").kind, "active")
         self.assertTrue(work_query.parse(requests[1][0]).read)
         self.assertEqual(work_query.parse(requests[2][0]).draft, "continue the benchmark")
         self.assertEqual(work_query.parse("Tell me what is Astra working on").kind, "status")
@@ -322,6 +334,37 @@ class TestWork(unittest.TestCase):
         self.assertFalse(work_query.refers_to_selection("Astra"))
         with self.assertRaises(ValueError):
             work_query.parse("approve everything")
+
+    def test_missed_opening_keeps_a_status_lookup_on_exact_nicknames(self):
+        astra = replace(self.chat, nickname="Astra")
+        other = replace(self.chat, nickname="Astral", title="Astra project")
+        for phrase in (
+            "While his Astra working on,",
+            "What has Astra working on?",
+            "What has Astra been working on?",
+            "Astra is working on",
+            "What is Astra working on,",
+        ):
+            question = work_query.parse(phrase)
+            self.assertEqual(question.kind, "status")
+            self.assertFalse(question.read)
+            self.assertEqual(work_query.resolve(question, (astra, other)), (astra,))
+        missed = work_query.parse("While his Astra working on,")
+        self.assertEqual(work_query.resolve(missed, (other,)), ())
+        self.assertEqual(len(work_query.resolve(missed, (astra, replace(astra, title="Other")))), 2)
+        for phrase in (
+            "While his Astro working on",
+            "Without Astra working on",
+            "Astra and Nova working on",
+        ):
+            self.assertFalse(work_query.resolve(work_query.parse(phrase), (astra,)))
+        for r in (
+            replace(missed, kind="stop"),
+            replace(missed, kind="draft", draft="continue"),
+            replace(missed, kind="follow"),
+            replace(missed, read=True),
+        ):
+            self.assertFalse(work_query.resolve(r, (astra,)))
 
     def test_report_never_labels_a_new_turn_with_an_older_change(self):
         original = self.server.call

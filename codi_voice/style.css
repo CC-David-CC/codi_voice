@@ -182,3 +182,11 @@ scrolledwindow.editor-focus, scrolledwindow#entry.editor-focus {border:2px solid
 
 #sample-words {font-size:24px;}
 .compact #sample-words {font-size:20px;}
+
+/* Numbered controls in the local snapshot. */
+button#number-choice {padding:3px 10px; min-height:41px; border-radius:12px; background:#edf2e9;}
+button#number-choice:hover, button#number-choice:focus {background:#d2e9d6;}
+button#number-choice #number-tag {color:#e5ffcf; font-size:20px; background:#10443e; border-radius:10px; padding:4px 2px; font-weight:800;}
+button#number-choice #number-label {font-size:19px; color:#143c31;}
+.compact button#number-choice {min-height:42px; padding:3px 7px;}
+.compact button#number-choice #number-label {font-size:17px;}

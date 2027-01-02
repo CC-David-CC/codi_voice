@@ -24,6 +24,8 @@ from . import (
     meeting_view,
     navigation,
     note_view,
+    number_view,
+    numbered,
     partial,
     policy,
     policy_view,
@@ -108,6 +110,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             0
         )
         area = monitor.get_workarea()
+        self.tiny = area.width < 1050 or area.height < 620
         self.compact = area.width < 1380 or area.height < 835
         if self.compact:
             self.get_style_context().add_class("compact")
@@ -163,10 +166,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.info(self.meetings.problem)
 
     def _build(self):
-        gap = 9 if self.compact else 18
+        gap = 5 if self.tiny else 9 if self.compact else 18
         body = column(gap)
         self.add(pad(body, gap + 5))
-        head = self.top_box = add(body, row(14))
+        head = self.top_box = add(body, row(6 if self.tiny else 14))
         logo_size = 44 if self.compact else 56
         pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ICON), logo_size, logo_size, True)
         add(head, Gtk.Image.new_from_pixbuf(pix))
@@ -222,7 +225,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.signal.connect("draw", self.waves)
         self.stage.add_named(self.signal, "waves")
         self.preview = Preview()
-        self.preview.set_size_request(180, 110)
+        self.preview.set_size_request(180, 85 if self.tiny else 110)
         self.preview.on_pick = lambda x, y: self.review_point(bridge.Point("Selected point", x, y, "user"))
         self.stage.add_named(self.preview, "image")
         self.preview.get_accessible().set_name("Window preview")
@@ -255,8 +258,16 @@ class VoiceWindow(Gtk.ApplicationWindow):
         )
         self.name_mark.get_accessible().set_name("Name latest bookmark")
         self.name_mark.set_sensitive(False)
+        self.capture_choices = add(panel, row(6))
         self.capture_button = add(
-            panel, button("Choose window", self.capture_window, "camera-photo-symbolic")
+            self.capture_choices,
+            button("Choose window", self.capture_window, "camera-photo-symbolic"),
+            True,
+        )
+        self.numbers = number_view.Numbers(self)
+        self.numbers_button = add(self.capture_choices, button("Show numbers", self.numbers.open), True)
+        self.numbers_button.get_accessible().set_description(
+            "Find buttons in this snapshot on this device. Pick one by number, then review the click."
         )
         self.hands = add(panel, Gtk.CheckButton(label="Hands-free turns"))
         self.hands.get_accessible().set_description("Listen again after a local reply. Stop with Escape.")
@@ -399,6 +410,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.hands,
             self.talk.overlap,
             self.capture_button,
+            self.numbers_button,
             self.pin_button,
             self.preview,
             self.save_button,
@@ -574,6 +586,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             self.info("The text was sent, but spelling suggestions could not be saved.")
 
     def update_enabled(self):
+        self.numbers.sync()
         if self.mode == "Chats":
             self.chat.sync()
             return
@@ -700,7 +713,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
             and bool(policy.current.providers)
             and (mode != "Screen" or policy.allowed("share_image"))
         )
-        self.pages.set_visible_child_name("chats" if in_chats else "local")
+        self.numbers.sync()
+        if not self.reader.active and not (in_chats and self.chat.terminals.expanded):
+            self.top_box.set_visible(not self.numbers.active)
+        self.pages.set_visible_child_name(
+            "chats" if in_chats else "numbers" if self.numbers.active else "local"
+        )
         if in_chats:
             self.chat.sync()
             return
@@ -742,9 +760,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             )
         self.subtext.set_text(sub)
         if mode == "Screen" and self.frame:
-            self.subtext.set_text(
-                f"Snapshot of {self.frame.target.app}. Choose again after the screen changes."
-            )
+            self.subtext.set_text(f"Snapshot of {self.frame.target.app}. Recapture if it changes.")
         if mode == "Meeting" and self.meetings.recovery:
             hint = self.meetings.recovery
             self.subtext.set_text("Use Projects to review saved versions, or start a new meeting.")
@@ -788,7 +804,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
             mode == "Dictate" and self.inserted is not None and self.inserted.fresh()
         )
         self.find_button.set_visible(mode == "Meeting")
+        self.capture_choices.set_visible(mode == "Screen")
         self.capture_button.set_visible(mode == "Screen")
+        self.numbers_button.set_visible(mode == "Screen" and bool(self.frame) and policy.allowed("control"))
         self.pin_button.set_visible(
             mode == "Screen" and self.frame is not None and policy.allowed("control")
         )
@@ -808,7 +826,17 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.hint.set_visible(not self.busy)
         self.help_button.set_visible(not self.busy)
         self.replay.set_visible(True)
-        self.capture_button.set_label("Change or recapture" if self.frame else "Choose window")
+        if self.frame and self.numbers_button.get_visible():
+            style_button(self.capture_button, "Recapture", None)
+            self.capture_button.get_accessible().set_description(
+                "Choose a different window or capture the current one again."
+            )
+        else:
+            style_button(
+                self.capture_button,
+                "Change or recapture" if self.frame else "Choose window",
+                "camera-photo-symbolic",
+            )
         self.primary.set_label(
             {
                 "Dictate": "Paste back",
@@ -999,6 +1027,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             return
         if self.recording:
             self.finish.set()
+            self.numbers.sync()
             (self.chat.mic if self.mode == "Chats" else self.mic).set_sensitive(False)
             return
         if presence.away():
@@ -1070,6 +1099,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 return False
             self.timer.set_text(t)
             self.level.set_fraction(value)
+            if self.numbers.active:
+                self.numbers.readings(t, value)
             if meeting:
                 note = "Paused" if state.paused.is_set() else state.warning or "Recording"
                 self.subtext.set_text(f"{note} · {audio.stamp(state.remaining)} left")
@@ -1196,6 +1227,12 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.run_job("Starting the microphone…", work, done, on_error=failed)
 
     def received(self, text, tracks=None):
+        if self.mode == "Screen" and self.numbers.active:
+            self.numbers.receive(text)
+            return
+        if self.mode == "Screen" and numbered.show_request(text) and policy.allowed("control"):
+            self.numbers.open()
+            return
         if self.mode == "Chats":
             self.chat.received(self.words.apply(text))
             return
@@ -1241,6 +1278,13 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def ask_local(self):
         if self.mode == "Screen" and not self.frame:
             self.capture_window(self.ask_local)
+            return
+        if self.mode == "Screen" and self.numbers.active:
+            self.numbers.entry()
+            return
+        if self.mode == "Screen" and numbered.show_request(read(self.draft)) and policy.allowed("control"):
+            put(self.draft, "")
+            self.numbers.open()
             return
         question = read(self.draft).strip() or "Summarize this window and explain the visible controls."
         frame = self.frame.png() if self.frame else None
@@ -1722,6 +1766,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         preferences.settings(self)
 
     def keypress(self, _, event):
+        if self.numbers.shortcut(event):
+            return True
         handled = navigation.shortcut(self, event)
         if handled is not None:
             return handled

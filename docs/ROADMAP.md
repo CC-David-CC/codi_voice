@@ -4,8 +4,13 @@ Codi Voice helps people dictate, talk with an assistant, review meetings and ope
 
 The [README](../README.md) describes the current release. A checked box below means the feature is implemented and has a repeatable check. The [validation notes](validation.md) describe the tests and their limits.
 
+## What to try on the Ally
+
+Start with a short recording. Tap **Bookmark**, name it and finish. Reopen the project, find that name and play the original passage. Dictate a follow-up in Chats and check the destination. In Work, ask for an update aloud. Check this sequence with real microphones, speakers and everyday noise before relying on it for an entire lecture.
+
 ## Deployment and access
 
+- [x] Let the user say a control number in a selected window, check its marker and explicitly review one click. Refuse stale controls even when only the accessible name changes.
 - [x] Offer an isolated app window for short shared speech practice without archived takes or agent tools.
 - [x] Prevent simultaneous personal and Shared windows on one login. Provide local stories, word play and riddles with optional speech.
 - [x] Supply administrator profiles, provider and host controls, fixed recording retention and categorical local events with offline tests.

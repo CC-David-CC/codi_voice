@@ -14,7 +14,10 @@ RETURN = (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
 
 
 def cycle(w, direction):
-    if w.reader.active:
+    if w.numbers.active:
+        p = w.numbers
+        targets = [p.back, *p.buttons[:1], p.prev, p.next, p.field, p.review, p.mic]
+    elif w.reader.active:
         r = w.reader
         targets = [r.current, r.first, r.second, r.smaller, r.larger, r.speak, r.done]
     elif w.mode == "Chats":
@@ -23,7 +26,7 @@ def cycle(w, direction):
     else:
         targets = [w.draft, w.result, w.mic, w.primary]
         if w.mode == "Screen":
-            targets.insert(1, w.preview)
+            targets[1:1] = [w.preview, w.numbers_button]
         elif w.mode == "Meeting":
             targets.extend((w.projects_button, w.find_button))
     targets.extend((w.tabs[w.mode], w.library, w.pref))
@@ -147,6 +150,10 @@ def shortcuts(w):
     pair("Alt+S", "Review the speaker on the current transcript line")
     if policy.allowed("control"):
         add(entries, label("Screen", "recorded"))
+        pair(
+            "Show numbers",
+            "Use the Screen button or say Show numbers. Type a number and press Enter to review. Page Up and Page Down change groups. Escape goes back.",
+        )
         pair("Arrows", "Move the marker on a focused preview. Add Shift for finer steps.")
         pair("Enter", "Open the marker review. Tab to choose an action or Esc to cancel.")
     if policy.allowed("terminal") and policy.current.providers:

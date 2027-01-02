@@ -13,6 +13,10 @@ def start():
     root = Path(__file__).resolve().parent
     sys._codi_release = root
     sys.path.extend((str(root / "app"), str(root / "python"), "/usr/lib/python3/dist-packages"))
+    if sys.argv[1:] == ["--control-worker"]:
+        from codi_voice import control_scan
+
+        return control_scan.main()
     if sys.argv[1:2] == ["--cluster-worker"]:
         from codi_voice import policy
 
