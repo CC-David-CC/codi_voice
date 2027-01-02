@@ -26,7 +26,20 @@ xvfb-run -a -s '-screen 0 1920x1000x24 -dpi 192 -nolisten tcp -noreset' dbus-run
     export CODI_TEST_DISPLAY="$DISPLAY"
     xfwm4 --compositor=off >"$GUI_TEST/wm.log" 2>&1 &
     wm=$!
-    trap "kill $wm 2>/dev/null || true" EXIT
+    stop_test_manager() {
+        # Reap this child before the private bus and display disappear. Otherwise
+        # a window manager waiting on those connections can outlive the test.
+        kill -TERM "$wm" 2>/dev/null || true
+        for attempt in {1..25}; do
+            kill -0 "$wm" 2>/dev/null || break
+            sleep 0.04
+        done
+        if jobs -p | grep -qx "$wm"; then
+            kill -KILL "$wm" 2>/dev/null || true
+        fi
+        wait "$wm" 2>/dev/null || true
+    }
+    trap stop_test_manager EXIT
     for attempt in {1..60}; do
         if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id # 0x"; then
             break

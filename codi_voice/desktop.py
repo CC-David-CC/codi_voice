@@ -38,6 +38,7 @@ class Target:
     owner: str
     app: str
     bounds: tuple[int, int, int, int]
+    scale: int = 1
 
     @property
     def terminal(self):
@@ -82,7 +83,11 @@ def inspect_window(xid):
     x2, y2 = min(root.get_width(), x + width), min(root.get_height(), y + height)
     if x2 - x1 < 80 or y2 - y1 < 50:
         raise RuntimeError("Bring the window fully into view.")
-    return Target(xid, pid[1] if pid else "", classes[-1][:35], (x1, y1, x2 - x1, y2 - y1))
+    # Window geometry and root captures use GDK logical units. XTest uses physical pixels.
+    scale = root.get_scale_factor()
+    if scale < 1 or scale != w.get_scale_factor():
+        raise RuntimeError("Display scaling changed. Capture the window again.")
+    return Target(xid, pid[1] if pid else "", classes[-1][:35], (x1, y1, x2 - x1, y2 - y1), scale)
 
 
 def windows(own):
@@ -156,6 +161,60 @@ def copy(text):
     cb.set_text(text, -1)
 
 
+def _location(target, point):
+    left, top, width, height = target.bounds
+    scale = target.scale
+    if (
+        scale < 1
+        or type(point.x) is not int
+        or type(point.y) is not int
+        or not (0 <= point.x <= 1000 and 0 <= point.y <= 1000)
+    ):
+        raise ValueError("Invalid point")
+    return (
+        left * scale + min(width * scale - 1, round(width * scale * point.x / 1000)),
+        top * scale + min(height * scale - 1, round(height * scale * point.y / 1000)),
+    )
+
+
+def _at_pointer(target, px, py):
+    """The active window can be covered by a popup that never takes keyboard focus."""
+    display = Gdk.Display.get_default()
+    root = Gdk.get_default_root_window()
+    window = GdkX11.X11Window.foreign_new_for_display(display, target.xid)
+    if window is None or not window.is_viewable() or root.get_scale_factor() != target.scale:
+        return False
+    pointer = display.get_default_seat().get_pointer()
+    actual = pointer.get_window_at_position()[0]
+    top = actual.get_toplevel() if actual and not actual.is_destroyed() else None
+    if not top or top.get_xid() != target.xid:
+        return False
+    x, y = _pointer_state()
+    return (round(x * target.scale), round(y * target.scale)) == (px, py)
+
+
+def _pointer_state():
+    pointer = Gdk.Display.get_default().get_default_seat().get_pointer()
+    # Integer logical positions would round odd physical pixels at 2×.
+    _, x, y, state = Gdk.get_default_root_window().get_device_position_double(pointer)
+    mods = Gdk.ModifierType
+    held = (
+        mods.SHIFT_MASK
+        | mods.CONTROL_MASK
+        | mods.MOD1_MASK
+        | mods.MOD4_MASK
+        | mods.SUPER_MASK
+        | mods.BUTTON1_MASK
+        | mods.BUTTON2_MASK
+        | mods.BUTTON3_MASK
+        | mods.BUTTON4_MASK
+        | mods.BUTTON5_MASK
+    )
+    if state & held:
+        raise RuntimeError("Release modifier keys and pointer buttons first. No click sent.")
+    return x, y
+
+
 def _x_input(target: Target, point: Point | None):
     x11 = c.CDLL("libX11.so.6")
     xtest = c.CDLL("libXtst.so.6")
@@ -187,13 +246,16 @@ def _x_input(target: Target, point: Point | None):
             for k in reversed(codes):
                 key(disp, k, 0, 0)
         else:
-            x, y, w, h = target.bounds
-            px = x + min(w - 1, round(w * point.x / 1000))
-            py = y + min(h - 1, round(h * point.y / 1000))
-            motion(disp, -1, px, py, 0)
+            px, py = _location(target, point)
+            _pointer_state()
+            if not motion(disp, -1, px, py, 0):
+                raise RuntimeError("Could not position the pointer. No click was sent.")
             sync(disp, 0)
-            if active() != target:
-                raise RuntimeError("The target changed. No click was sent.")
+            policy.require("control")
+            if active() != target or not _at_pointer(target, px, py):
+                raise RuntimeError(
+                    "Point blocked or moved. Release keys, clear overlays and capture again. No click sent."
+                )
             btn(disp, 1, 1, 0)
             btn(disp, 1, 0, 0)
         sync(disp, 0)
@@ -224,7 +286,5 @@ def reviewed_click(frame: Frame, point: Point):
         raise RuntimeError("The window changed. Capture it again.")
     if fresh.pixbuf.get_pixels() != frame.pixbuf.get_pixels():
         raise RuntimeError("The screen changed. Capture it again and check the marker.")
-    if not (0 <= point.x <= 1000 and 0 <= point.y <= 1000):
-        raise ValueError("Invalid point")
     _x_input(frame.target, point)
     policy.audit("click")

@@ -174,6 +174,12 @@ def main():
     ):
         parser.error("Use an isolated X11 display.")
     args.output.mkdir(exist_ok=True)
+    if os.getenv("CODI_TEST_POINTER"):
+        from tests import pointer_ui
+
+        pointer_ui.check(pump)
+        print("Desktop smoke passed for X11 target verification")
+        return
     if os.getenv("CODI_TEST_SESSIONS"):
         from tests import session_ui
 

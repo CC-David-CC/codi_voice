@@ -23,6 +23,17 @@ CODI_SAMPLE_SCREEN="$out/test-window.png" CODI_TEST_CPU=1 \
 
 The desktop check starts a disposable X11 display, tests paste and focus changes, clicks a scratch button once, and checks that a stale screenshot blocks a second click. It also checks mode changes, tap-to-name, correction of one turn, archive playback controls, hands-free focus loss and assistant cancellation. Its chat fixture uses synthetic messages and mocked speech output. It tests switching accounts, preserving unsent drafts, read-only archives and send review. The optional long test renders a three-hour timeline with 3,600 active timestamps. Keep the generated PNG and JSON together for the audio and vision check.
 
+Use the dedicated pointer fixture for scale and overlap checks.
+
+```bash
+for scale in 1 2
+do
+  GDK_SCALE=$scale CODI_TEST_POINTER=1 bash tests/check-gui.sh "$out/scale-$scale"
+done
+```
+
+The test uses five inert buttons in another process on the disposable display. In an earlier build a reviewed click intended for the fifth button reached the second under 2× GTK scaling. A popup could also receive it while its parent kept keyboard focus. The corrected path converts from logical to physical coordinates and checks the window under the pointer. The Ally reached each intended button once at both 1× and 2×. A changed scale, a held Shift key and a popup over the last button all stopped the click. The popup test uses a new snapshot with the popup already present. A separate Ally check used a fresh Chromium profile with five local HTML buttons. All five received one click each at both scales. This caught a case where rounding an odd physical coordinate to a whole logical unit needlessly rejected a valid click. The dedicated fixture now also covers that position. These checks reduce accidental input. X11 can still change between observation and dispatch.
+
 The audio check synthesizes both sides of a conversation, plays into the isolated devices, captures each channel and transcribes it. It checks a spoken reply, meeting notes, a build number and a name in the test window, and the final marker against the button's actual bounds. The optional CPU check repeats a vision question on the CPU. No physical microphone, speaker or real meeting is used. Speech output can vary. Early runs occasionally lost an opening word or misheard a name. Wait for **Listening** before speaking.
 
 For the separate label check run `"$app/venv/bin/python" -m tests.screen_labels`. The Ally centered all 16 synthetic labels at two font sizes with light, dark, inverted and outlined controls. Duplicate, mixed-color duplicate, partial and missing labels all needed manual placement. A desktop run found that an outline could hide a focused button from the local OCR engine. Codi now checks extra masks that remove long lines and consider contrasting text. If detections disagree, the coordinates remain unconfirmed. The model and the click reviewer still use the original captured image. OCR can miss a second label or confuse text with a button. Always verify the selected point yourself.
@@ -166,7 +177,7 @@ Run `bash tests/check-managed.sh` on the Ubuntu 26.04 x86-64-v3 target with GnuP
 
 For the full check, supply an unsigned output directory from the [offline build](managed-build.md). Set `CODI_TEST_DISK` to a local disk with at least 12 GiB free and `CODI_TEST_GUI=1` for Xvfb. In the isolated test on the Ally, two separate builds using the same builder and pinned inputs produced identical receipts for 179 engine files and identical manifests for 2,071 files in version 0.12.0 with Parakeet. We checked the 59-component inventory against the [CycloneDX schema](https://cyclonedx.org/schema/bom-1.6.schema.json). This result covers one host and toolchain.
 
-The test verified every installed file, started both Managed and Shared windows at 1280 × 720, exercised policy refusal and ran 25 local checks. The packaged Python environment loaded GTK and VTE, ran the audio client check, synthesized speech and used Whisper, Parakeet, Nemotron and the separate WeSpeaker process. Tesseract and local CPU vision read “Save draft” from a generated image. Rolling back preserved a separate user-state marker. A separate native runtime test recognized speech and identified a speaker on both CPU and Vulkan. These checks used a temporary namespace with no external network or physical sound hardware. They do not establish unprivileged access on every OS image, key management, database downgrade compatibility or production authorization.
+The test verified every installed file, started both Managed and Shared windows at 1280 × 720, exercised policy refusal and ran 26 local checks in the 0.30 build. The packaged Python environment loaded GTK and VTE, ran the audio client check, synthesized speech and used Whisper, Parakeet, Nemotron and the separate WeSpeaker process. Tesseract and local CPU vision read “Save draft” from a generated image. Rolling back preserved a separate user-state marker. A separate native runtime test recognized speech and identified a speaker on both CPU and Vulkan. These checks used a temporary namespace with no external network or physical sound hardware. They do not establish unprivileged access on every OS image, key management, database downgrade compatibility or production authorization.
 
 ## Assistant bridge
 
