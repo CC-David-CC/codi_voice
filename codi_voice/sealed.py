@@ -7,7 +7,6 @@ No keys or passphrases are saved alongside the backup.
 
 from __future__ import annotations
 
-import ctypes
 import os
 import shutil
 import stat
@@ -119,18 +118,6 @@ def unlock(path, secret, stop, progress):
             raise
 
 
-def publish(source, target):
-    """Publish a complete file only if the destination name is still free."""
-    # On Linux RENAME_NOREPLACE works on removable filesystems without hard links.
-    rename = ctypes.CDLL(None, use_errno=True).renameat2
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    cwd = -100
-    if rename(cwd, os.fsencode(source), cwd, os.fsencode(target), 1):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error))
-
-
 def create(path, secret, stop, produce, progress):
     """Encrypt while reading the original. Re-read, authenticate and publish once."""
     check(stop)
@@ -165,7 +152,7 @@ def create(path, secret, stop, produce, progress):
             if not os.path.samestat(os.fstat(fd), os.lstat(scratch)):
                 raise RuntimeError("The backup location changed. Choose another folder.")
             policy.require_current()
-            publish(scratch, path)
+            paths.publish(scratch, path)
             published = True
         try:
             paths.sync_directory(path.parent)

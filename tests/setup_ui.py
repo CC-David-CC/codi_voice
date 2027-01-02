@@ -16,6 +16,7 @@ def check(app, pump, output, save):
     startup_warning(pump)
     with (
         tempfile.TemporaryDirectory() as temp,
+        tempfile.TemporaryDirectory() as exports,
         patch.object(paths, "DATA", Path(temp)),
         patch.object(paths, "SETTINGS", paths.private(Path(temp) / "settings") / "settings.json"),
         patch.object(paths, "RECORDINGS", paths.private(Path(temp) / "recordings")),
@@ -71,7 +72,7 @@ def check(app, pump, output, save):
 
         def run(report, scope):
             panel = health_view.Setup(w)
-            dest = Path(temp) / "report.json"
+            dest = Path(exports) / "report.json"
 
             def view():
                 if not panel.refresh.get_sensitive():
@@ -96,6 +97,10 @@ def check(app, pump, output, save):
                         panel.export_report()
                         if policy.allowed("files"):
                             assert dest.read_text() == report.text() and dest.stat().st_mode & 511 == 384
+                            panel.export_report()
+                            assert (
+                                "in use" in panel.message.get_text() and dest.read_text() == report.text()
+                            )
                             dest.unlink()
                         else:
                             chooser.assert_not_called()

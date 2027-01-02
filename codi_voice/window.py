@@ -6,7 +6,6 @@ import json
 import sqlite3
 import subprocess
 import threading
-import time
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -18,13 +17,13 @@ from . import (
     desktop,
     dictation,
     engine,
+    export_view,
     insertion,
     markers,
     meeting_view,
     navigation,
     note_view,
     partial,
-    paths,
     policy,
     policy_view,
     preferences,
@@ -579,7 +578,9 @@ class VoiceWindow(Gtk.ApplicationWindow):
         can_review = bool(self.current_question())
         self.external.set_sensitive(not self.busy and (self.frame is not None or can_review))
         self.replay.set_sensitive(not self.busy and bool(filled or result))
-        self.save_button.set_sensitive(not self.busy and bool(filled or result))
+        self.save_button.set_sensitive(
+            not self.busy and bool(filled or result or (self.mode == "Meeting" and self.meetings.memo))
+        )
         self.erase.set_sensitive(
             not self.busy
             and bool(
@@ -1313,26 +1314,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 self.remember_corrections(text)
 
     def save(self):
-        if not policy.allowed("files"):
-            return
-        choice = Gtk.FileChooserNative.new(
-            "Save locally", self, Gtk.FileChooserAction.SAVE, "Save", "Cancel"
-        )
-        choice.set_current_name("Codi " + self.mode + time.strftime(" %Y-%m-%d %H%M") + ".txt")
-        choice.set_do_overwrite_confirmation(True)
-        accepted = policy_view.choose(choice)
-        filename = choice.get_filename()
-        choice.destroy()
-        if accepted and filename:
-            memo = self.meetings.memo if self.mode == "Meeting" else ""
-            content = "\n\n".join(v for v in (memo, read(self.result), read(self.draft)) if v)
-            try:
-                policy.require("files")
-                paths.write_private(Path(filename), content.rstrip() + "\n")
-                policy.audit("export", self.mode)
-                self.info("Saved a local text file.")
-            except OSError:
-                self.info("That location isn’t writable.")
+        export_view.save(self)
 
     def clear(self):
         if self.mode == "Dictate":

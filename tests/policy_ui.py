@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from gi.repository import GLib
+from gi.repository import GLib, Gtk
 
 from codi_voice import archive, audio, paths, policy, policy_view, shared, soundcheck, window
 from codi_voice.ui_parts import put
@@ -71,7 +71,16 @@ def check(app, output, pump, activate, save):
             return False
 
         timer = GLib.timeout_add_seconds(5, emergency)
-        GLib.timeout_add(230, revoke)
+
+        def preview():
+            for dlg in Gtk.Window.list_toplevels():
+                if isinstance(dlg, Gtk.Dialog) and dlg.get_title() == "Save text" and dlg.get_visible():
+                    dlg.response(Gtk.ResponseType.OK)
+                    GLib.timeout_add(230, revoke)
+                    return False
+            return True
+
+        GLib.timeout_add(150, preview)
         with patch.object(policy_view, "_choosers", set()):
             w.save()
         GLib.source_remove(timer)

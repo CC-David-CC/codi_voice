@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import health, paths, policy, policy_view
+from . import exports, health, policy, policy_view
 from .ui_parts import add, button, column, editor, label, pad, put, row
 
 LABELS = {
@@ -50,7 +50,7 @@ def save(report, file):
     policy.require("files")
     if policy.current.shared:
         raise PermissionError("Shared sessions cannot save reports.")
-    paths.write_private(file, report.text())
+    exports.new_file(file, report.text())
     policy.audit("export")
 
 
@@ -187,13 +187,17 @@ class Setup:
             "Save setup report", self.dialog, Gtk.FileChooserAction.SAVE, "Save", "Cancel"
         )
         choice.set_current_name("Codi setup.json")
-        choice.set_do_overwrite_confirmation(True)
+        choice.set_local_only(True)
         try:
             if not policy_view.choose(choice) or not choice.get_filename():
                 return
             save(self.report, Path(choice.get_filename()))
             self.message.set_text("Saved on this device.")
-        except OSError, ValueError:
+        except FileExistsError:
+            self.message.set_text("That name is in use. Choose a new filename.")
+        except exports.SavedWithWarning as exc:
+            self.message.set_text(str(exc))
+        except OSError, ValueError, RuntimeError:
             self.message.set_text("Choose a writable location.")
         finally:
             choice.destroy()

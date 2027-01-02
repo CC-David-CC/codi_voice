@@ -28,7 +28,7 @@ Swipe vertically over text to scroll. Tap **Select text** before dragging to hig
 
 ![Codi reading the build number and owner from a disposable test window on the Ally](docs/screen.png)
 
-**F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** exports a text file. Meeting projects save locally as you work. Use **New** to start a separate meeting.
+**F8** toggles the microphone while Codi has focus. **Ctrl+Enter** runs the primary action. **Esc** stops the current local operation. **Save** opens a review of the text to save. Meeting projects save locally as you work. Use **New** to start a separate meeting.
 
 Short speech turns use Whisper Small by default. Under **Settings**, select Whisper Base for speed, switch local models to CPU, or turn off spoken answers. The first local question can take several seconds as the model loads. Screen mode uses individual snapshots.
 
@@ -95,12 +95,12 @@ Start Codi while your editor is active or enable the optional hold shortcut belo
 
 **Settings → Audio** lets you choose a microphone and output, including a connected headset. Use the same output as the call. **Refresh devices** checks reconnected headsets while keeping your selection. Codi waits up to four seconds at startup for a named device to return. If a device disappears during a take, the affected stream stops. Check Recordings and start another take when ready. The other track can continue. The OS controls which physical endpoints sit behind an audio device. With computer sound on, Codi shows a separate meter for each source. Check both meters before relying on the recording. A quiet room, a muted microphone and a long pause can all produce a silence warning.
 
-1. Get permission from everyone first. Plug in for long sessions and avoid suspending the computer. Before an important session, record a short test and listen to the quietest person from their actual seat.
+1. Confirm you have permission to record the session and enough battery and storage. Avoid suspending the computer during the recording. Before an important session, record a short test and listen to the quietest person from their actual seat.
 2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the selected output, including other apps and notifications. Headphones help keep playback out of the microphone.
 3. Leave **Label speakers** on. Choose **Auto** or the number of people who will actually speak into the microphone. For a class of seven speakers, choose **7**. If you are alone on your end of a Teams call, choose **1**. Remote speakers on a separate computer track always use Auto. The number also applies to a WAV you open.
 4. Tap **Record meeting**. Confirm the devices and estimated time. Changing a device here affects just this take. With permission, tap **Test levels**, speak and play call audio. Each source gets its own reading for eight seconds. The check discards the samples and saves no file. **Heard sound** can include background noise. If you see **Little sound** or **Clipping**, check the mute button, placement and input volume. Reconnect missing devices and tap **Refresh devices**.
 5. Tap **Start recording** and wait for **Listening**. Use **Pause** to discard incoming audio until you resume. The microphone stream stays open. **Bookmark** saves the current playback position. The timer shows recorded time and the shorter of remaining storage or the four-hour limit. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
-6. Use **Find** or **Ctrl+F** to jump to a word, name or timestamp. Check the words and speakers against the recording. Choose **Make notes** to index the transcript. Tap an underlined excerpt to hear the original passage and some surrounding conversation. **Save** exports the current text, categories and personal notes.
+6. Use **Find** or **Ctrl+F** to jump to a word, name or timestamp. Check the words and speakers against the recording. Choose **Make notes** to index the transcript. Tap an underlined excerpt to hear the original passage and some surrounding conversation. **Save** lets you choose which text to export.
 
 ![Optional sound check on the Ally with a test microphone and a quiet call channel](docs/soundcheck.png)
 
@@ -111,6 +111,12 @@ For two tracks, **Mic** and **PC** each show the time written to that file. The 
 **Settings → General → Meeting speech** defaults to Automatic. With [the optional Parakeet model](#optional-english-meeting-recognition), Codi uses Parakeet for recorded meetings. Otherwise it uses Whisper Small. Automatic tries the GPU first unless you selected CPU. For frequent interruptions or overlapping voices, compare Whisper Small. Use a new project and **Recordings** to transcribe the same audio with different settings.
 
 Use **Find → Unclear** to step through uncertain speaker labels and **Check audio** markers. A blank marker means Codi detected possible speech but found no words there. Tap the timestamp, listen and fill in what you can verify. **Projects → Audio** shows the recognizer and review counts for a completed job. The checks miss some errors. Always verify consequential statements against the audio.
+
+### Save a text copy
+
+Select a passage and tap **Save** to start with just those words. With no selection, Meeting starts with the categorized quotations if available, otherwise the transcript. Personal notes are always optional. In Talk and Screen the initial choice is the latest answer, or your draft if there’s no answer. Earlier exchanges, the last question and a separate draft are optional.
+
+Use **Review text** to see exactly what will be written. If you use speaker numbers, check the copy for names in spoken words, selections and free text. Edit or remove anything sensitive in the preview. These edits do not change the project. **Choose file** saves an unencrypted UTF-8 copy under a new name. Existing files stay intact. To preserve the original audio, interactive references and revisions together, use [a project backup](docs/backups.md).
 
 ### Return to a meeting
 
