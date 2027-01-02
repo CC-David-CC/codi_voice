@@ -41,6 +41,8 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 - [x] Review multiple spoken claims independently within one timestamp. Verify quotations against the transcript and keep assistant replies separate from linked excerpts.
 - [x] Resume local note generation after interruption. Offer new quotations separately and keep reviewed categories unless the user chooses a replacement.
 - [x] Search transcripts and notes. Separate decisions, questions and actions. Each generated statement should link to its supporting passage and audio. Mark text-only sources explicitly.
+- [x] Name a bookmark before any text exists. Find and replay the original across projects with separate clocks for each track.
+- [x] Create an independent transcript with another speech model while keeping the original audio, corrections, speaker names, notes and history.
 - [x] Evaluate automatic speaker counts and speaker overlap on real meetings, including distant microphones. Keep a manual count for larger groups.
 
 ## P2 · Dictation
@@ -71,4 +73,4 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 Test the same audio across candidates and processors. Measure transcription errors, speaker attribution, missed overlap, processing time and memory separately. Compare matched room microphones and headsets as well as controlled noise, low levels, clipping, distance and simultaneous voices. Keep synthetic scores separate from human speech. A model's speed on a server GPU does not establish its speed on a handheld.
 
-The speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. The [speech comparison](benchmarks.md) led to a separate Automatic setting for recorded meetings. It selects verified Parakeet TDT v2 where available, with Whisper Small for fallback and a manual choice for overlapping speech. Keep expanding evaluation to more rooms, ages, speakers and devices.
+The speaker default is Nemotron 3 Diarization for up to eight voices, with the existing pyannote and WeSpeaker path available for larger groups and recovery. The [speech comparison](benchmarks.md) led to a separate Automatic setting for recorded meetings. It selects verified Parakeet TDT v2 where available, with Whisper Small for fallback and a manual choice for overlapping speech. The optional Cohere Transcribe 2 Q8 pass reduced English word errors across the three tested human meetings on each channel. Speaker attribution during overlap remains unreliable. Keep expanding evaluation to more rooms, ages, speakers and devices.

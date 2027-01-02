@@ -39,7 +39,7 @@ class Trial:
             marks = archive.bookmarks(self.folder, name)
             assert marks and marks == sorted(marks) and len(marks) == len(saved)
         self.store.state(self.job, "running")
-        first = self.store.jobs()[0]
+        first = self.store.jobs(self.key)[0]
         assert projects.tracks_for(first) == tracks
         options = json.loads(first["options"])
         stop = threading.Event()
@@ -64,7 +64,7 @@ class Trial:
         print("Stored", len(seen), "stages before worker restart", flush=True)
         store = projects.Store(self.root)
         assert self.folder.name in store.recover()
-        assert store.jobs()[0]["state"] == "queued"
+        assert store.jobs(self.key)[0]["state"] == "queued"
         store.state(self.job, "running")
         cache = projects.Checkpoint(store, self.job, tracks)
         cached = cache.cached
@@ -97,7 +97,7 @@ class Trial:
         assert store.save(self.key, doc, "Synthetic trial", job=self.job, summary=reports[0])
         assert not store.save(self.key, doc, "Retry", job=self.job)
         reopened = projects.Store(self.root)
-        assert reopened.read(self.key) == doc and reopened.jobs()[0]["state"] == "done"
+        assert reopened.read(self.key) == doc and reopened.jobs(self.key)[0]["state"] == "done"
         assert len({row["id"] for row in doc["links"]}) == len(doc["links"])
         for source, path in tracks.items():
             links = [x for x in doc["links"] if x["source"] == source]

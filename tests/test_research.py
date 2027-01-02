@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import time
@@ -75,6 +76,63 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.store.read(key, self.store.history(key)[1]["id"]), fixed)
         self.assertEqual(a.resolve(), tracks[audio.MIC])
         self.assertEqual(self.search("neural networks").hits[0].quote, "Neural networks compute.")
+
+    def test_reprocess_pins_exact_audio_and_keeps_original_history(self):
+        key, doc = populate(self.store)
+        history = self.store.history(key)
+        link = doc["links"][0]
+        folder = Path(link["path"]).parent
+        tracks = audio.recording_tracks(folder)
+        files = {k: archive.fingerprint(p) for k, p in tracks.items()}
+        options = {"meeting_engine": "cohere"}
+        for take_id, expectations in [
+            ("0000", files),
+            (link["take"], {}),
+            (link["take"], {audio.MIC: files[audio.MIC]}),
+            (link["take"], dict(files, Microphone=None)),
+            (link["take"], dict(files, Computer=[4, 5, 6])),
+        ]:
+            with self.assertRaises(ValueError):
+                self.store.reprocess(folder, take_id, expectations, "Another", options)
+            self.assertEqual(self.store.active(), key)
+            self.assertEqual(len(list(self.store.list())), 1)
+        with (
+            patch.object(policy, "current", policy.Policy().temporary()),
+            self.assertRaises(PermissionError),
+        ):
+            self.store.reprocess(folder, link["take"], files, "Private", options)
+        new = self.store.reprocess(folder, link["take"], files, "Updated", options)
+        self.assertNotEqual(key, new)
+        self.assertEqual(self.store.active(), new)
+        self.assertEqual(self.store.history(new), [])
+        self.assertEqual(self.store.read(new), projects.blank())
+        [job] = self.store.jobs(new)
+        self.assertEqual(job["state"], "queued")
+        self.assertEqual(json.loads(job["options"]), options)
+        self.assertEqual(projects.tracks_for(job), tracks)
+        os.utime(tracks[audio.MIC], ns=(110, 110))
+        with self.assertRaises(ValueError):
+            projects.Checkpoint(self.store, job["id"], tracks)
+        self.assertEqual(self.store.read(key), doc)
+        self.assertEqual(self.store.history(key), history)
+
+    def test_failed_queue_transaction_cannot_leave_a_new_project_or_unpinned_job(self):
+        key, doc = populate(self.store)
+        link = doc["links"][0]
+        folder = Path(link["path"]).parent
+        files = {k: archive.fingerprint(p) for k, p in audio.recording_tracks(folder).items()}
+        before = self.store.jobs()
+        with self.store.session() as db:
+            db.execute(
+                "CREATE TRIGGER block BEFORE INSERT ON progress BEGIN SELECT RAISE(ABORT, 'no space'); END;"
+            )
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.store.reprocess(folder, link["take"], files, "Retry", {"meeting_engine": "cohere"})
+        reopened = projects.Store(self.store.root)
+        self.assertEqual(reopened.active(), key)
+        self.assertEqual(reopened.jobs(), before)
+        self.assertEqual(reopened.read(key), doc)
+        self.assertEqual([p["id"] for p in reopened.list()], [key])
 
     def test_other_source_or_duplicate_time_never_owns_audio(self):
         key, doc = populate(self.store)

@@ -14,7 +14,7 @@ import stat
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from . import __version__, paths, policy, settings
+from . import __version__, cohere_asr, paths, policy, settings
 from .capture_state import RESERVE
 
 GROUPS = {
@@ -30,10 +30,11 @@ GROUPS = {
     "settings": "Saved preferences",
     "space": "Space for recording",
     "parakeet": "Parakeet for English meetings",
+    "cohere": "Cohere Transcribe 2 for English meetings",
     "voices": "Additional voices",
     "activity": "Speech activity detection",
 }
-OPTIONAL = {"parakeet", "voices", "activity"}
+OPTIONAL = {"parakeet", "cohere", "voices", "activity"}
 
 
 def present(path, *, program=False):
@@ -136,6 +137,19 @@ def optional(*files):
     return "ok" if all(present(f) for f in files) else "check"
 
 
+def cohere_status():
+    """Check presence and launch permissions. --doctor also checks the pinned digests."""
+    root = cohere_asr.runtime()
+    status = optional(paths.MODELS / cohere_asr.MODEL, *(root / name for name in cohere_asr.FILES))
+    if status == "ok" and (
+        root.is_symlink()
+        or not present(root / "crispasr", program=True)
+        or not present(cohere_asr.BWRAP, program=True)
+    ):
+        return "check"
+    return status
+
+
 @dataclass(frozen=True)
 class Report:
     profile: str
@@ -188,6 +202,7 @@ def inspect():
         statuses["settings"] = "check" if settings.Settings().warning else "ok"
         statuses["space"] = headroom()
     statuses["parakeet"] = optional(paths.PARAKEET)
+    statuses["cohere"] = cohere_status()
     statuses["voices"] = optional(paths.MULTIVOICE, paths.MULTIVOICE.with_suffix(".onnx.json"))
     statuses["activity"] = optional(paths.VAD)
     return Report(policy.current.profile, statuses)

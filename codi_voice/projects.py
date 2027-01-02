@@ -449,6 +449,43 @@ class Store:
             )
         return job
 
+    def reprocess(self, folder, take, fingerprints, title, options):
+        """Queue an independent project. A failed transaction leaves no empty copy."""
+        policy.require_current()
+        if policy.current.shared:
+            raise PermissionError()
+        title = self.clean_title(title)
+        changed = "The recording changed. Reopen it before starting a new transcript."
+        if not archive.safe(folder) or not take or archive.metadata(folder).get("id") != take:
+            raise ValueError(changed)
+        report = audio.recording_report(folder)
+        if (
+            not fingerprints
+            or not all(fingerprints.values())
+            or {label: fingerprint(file) for label, file in report.tracks.items()} != fingerprints
+        ):
+            raise ValueError(changed)
+        if report.metadata.get("id") != take:
+            raise ValueError(changed)
+        key = uuid.uuid4().hex
+        job = uuid.uuid4().hex
+        encoded = json.dumps(options)
+        now = time.time()
+        with self.session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO projects VALUES (?,?,?,NULL)", (key, title, now))
+            db.execute(
+                "INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",
+                (job, key, folder.name, take, "queued", now, encoded, ""),
+            )
+            # Record the source signature before the queue can run. A replacement
+            # must not become the new reference if a worker is busy or offline.
+            db.execute(
+                "INSERT INTO progress VALUES(?, 'signature', ?)", (job, pack(signature(fingerprints)))
+            )
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('active',?)", (key,))
+        return key
+
     def jobs(self, key=None):
         with self.session() as db:
             return [
@@ -553,12 +590,15 @@ def tracks_for(job, report=None):
     return tracks
 
 
+def signature(fingerprints):
+    return json.dumps([(label, *values) for label, values in sorted(fingerprints.items())])
+
+
 def signature_for(tracks):
-    parts = []
-    for label, path in sorted(tracks.items()):
-        info = path.stat()
-        parts.append((label, info.st_ino, info.st_size, info.st_mtime_ns))
-    return json.dumps(parts)
+    identities = {label: fingerprint(path) for label, path in tracks.items()}
+    if not all(identities.values()):
+        raise ValueError("The recording changed. Check the audio tracks.")
+    return signature(identities)
 
 
 def unchanged(job, signature):

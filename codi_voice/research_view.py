@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gi.repository import Gtk, Pango
 
-from . import audio, bookmark_view, engine, policy, presence, project_lists, research
+from . import audio, bookmark_view, engine, policy, presence, project_lists, reprocess_view, research
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row
 
 
@@ -46,7 +46,7 @@ class Browser:
         self.w = w
         self.store = w.meetings.store
         self.device = w.options["output"]
-        self.hit = self.prefer = None
+        self.hit = self.prefer = self.queued = None
         self.dlg, body, self.ok = dialog(
             w, "Find passage", "Open project", width=1080, height=542 if w.compact else 745
         )
@@ -54,6 +54,7 @@ class Browser:
             self.dlg.get_style_context().add_class("compact")
             body.set_spacing(10)
             body.set_border_width(16)
+        self.again = self.dlg.add_button("New transcript…", 101)
         self.lookup = project_lists.Latest(self.dlg)
         self.player = project_lists.Latest(self.dlg)
         top = add(body, row())
@@ -175,6 +176,9 @@ class Browser:
         self.stop()
         item = self.hit = selection.key if selection and selection.get_parent() == self.listing else None
         self.ok.set_sensitive(bool(item))
+        self.again.set_sensitive(
+            bool(item and item.link and item.link.get("take") and item.link.get("file"))
+        )
         self.ok.set_label("Open passage" if item and item.offset is not None else "Open project")
         self.edit.set_visible(bool(item and item.mark and item.mark.take))
         self.here.set_sensitive(bool(item and item.link))
@@ -256,8 +260,30 @@ class Browser:
 
     def open(self):
         try:
-            if self.dlg.run() == Gtk.ResponseType.OK:
-                return self.hit
+            while not self.w.closing and policy.fresh():
+                response = self.dlg.run()
+                if response == Gtk.ResponseType.OK:
+                    return self.hit
+                if response != 101 or not self.hit:
+                    return None
+                self.stop()
+                item = self.hit
+                try:
+                    path = item.resolve()
+                    if not path or not self.again.is_sensitive():
+                        raise ValueError()
+                    self.queued = reprocess_view.choose(
+                        self.dlg,
+                        self.w,
+                        path.parent,
+                        item.link["take"],
+                        {item.source: item.link["file"]},
+                        item.title,
+                    )
+                    if self.queued:
+                        return None
+                except OSError, ValueError, RecursionError:
+                    self.feedback.set_text("Check the recording before starting another transcript.")
             return None
         finally:
             self.dlg.destroy()
@@ -276,12 +302,16 @@ def find(w, initial=""):
         return
     state.open_dialog = True
     try:
-        item = Browser(w, initial).open()
+        browser = Browser(w, initial)
+        item = browser.open()
     except OSError, ValueError, sqlite3.Error:
         w.info("Could not open passage search. Check the meeting library.")
         return
     finally:
         state.open_dialog = False
+    if browser.queued:
+        reprocess_view.start(w, browser.queued)
+        return
     if not item or w.closing or not policy.fresh():
         return
     if not state.load(item.project):

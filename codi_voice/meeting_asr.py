@@ -15,6 +15,7 @@ from . import engine, paths, speakers
 CHOICES = {
     "auto": "Automatic",
     "parakeet": "Parakeet TDT v2",
+    "cohere": "Cohere Transcribe 2 · English",
     "small": "Whisper Small",
     "base": "Whisper Base",
 }
@@ -22,7 +23,7 @@ CHOICES = {
 WINDOW = 72
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=20)
 def _verified(path, signature, expected):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest() == expected

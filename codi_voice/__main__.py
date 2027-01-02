@@ -19,6 +19,12 @@ def doctor(probe=False):
     for _, name, ok in health.requirements():
         success &= ok
         print("Ready  " if ok else "Missing", name)
+    if health.cohere_status() != "optional":
+        from . import cohere_asr
+
+        ok = cohere_asr.available()
+        print("Ready  " if ok else "Invalid", cohere_asr.MODEL)
+        success &= ok
     if paths.PARAKEET.exists():
         from . import meeting_asr
 

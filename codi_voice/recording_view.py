@@ -9,7 +9,7 @@ import wave
 
 from gi.repository import Gio, GLib, Gtk, Pango
 
-from . import archive, audio, bookmark_names, engine, paths, policy
+from . import archive, audio, bookmark_names, engine, paths, policy, reprocess_view
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row, style_button
 
 
@@ -188,6 +188,7 @@ def recordings(owner):
     )
     if owner.compact:
         dlg.get_style_context().add_class("compact")
+    separate = dlg.add_button("New transcript…", 101)
     header = add(body, row())
     add(header, label("Recordings", "title"), True)
     add(header, label(f"{free:.1f} GB free", "badge"))
@@ -196,7 +197,7 @@ def recordings(owner):
         body,
         label(
             "Enabled recording modes save audio here, even if you stop or never send a message. "
-            "Choose retention for new audio in Settings. Transcription appends text to Meeting.",
+            "Transcribe in Meeting appends to the open project. New transcript keeps it separate.",
             "meta",
             wrap=True,
         ),
@@ -312,6 +313,7 @@ def recordings(owner):
         active = item is not None
         playable = active and bool(item.lengths)
         transcribe.set_sensitive(playable and bool(owner.meetings.store))
+        separate.set_sensitive(bool(playable and item.take and owner.meetings.store))
         folder.set_sensitive(active)
         delete.set_sensitive(active and bool(owner.meetings.store))
         player.select(item if playable else None)
@@ -338,6 +340,7 @@ def recordings(owner):
             item = Gtk.ListBoxRow()
             item.directory = directory
             item.lengths = lengths
+            item.take = report.metadata.get("id")
             item.identities = {name: archive.fingerprint(path) for name, path in report.tracks.items()}
             box = pad(row(), 13)
             item.add(box)
@@ -379,14 +382,43 @@ def recordings(owner):
     all_files.set_visible(policy.allowed("files"))
     folder.set_visible(policy.allowed("files"))
     load_more()
+    queued = None
     try:
-        if dlg.run() != Gtk.ResponseType.OK or not owner.meetings.store:
-            return False
-        directory = selected()
-        expected = listing.get_selected_row().identities if directory else {}
+        while True:
+            response = dlg.run()
+            if (
+                response not in (Gtk.ResponseType.OK, 101)
+                or not owner.meetings.store
+                or owner.closing
+                or not policy.fresh()
+            ):
+                return False
+            directory = selected()
+            current = listing.get_selected_row()
+            expected = current.identities if directory else {}
+            if response != 101:
+                break
+            player.stop()
+            if not directory or not owner.meetings.flush():
+                problem.set_text("Check the project and recording first.")
+                problem.show()
+                continue
+            owner.meetings.open_dialog = True
+            try:
+                queued = reprocess_view.choose(dlg, owner, directory, current.take, expected)
+            except OSError, ValueError:
+                problem.set_text("The recording changed. Open Recordings again.")
+                problem.show()
+            finally:
+                owner.meetings.open_dialog = False
+            if queued:
+                break
     finally:
         player.stop()
         dlg.destroy()
+    if queued:
+        reprocess_view.start(owner, queued)
+        return False
     try:
         tracks = audio.recording_report(directory).tracks if directory else {}
     except OSError:

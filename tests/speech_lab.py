@@ -20,14 +20,14 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from codi_voice import audio, diarize, engine, meeting_asr, paths, speakers
+from codi_voice import audio, cohere_asr, diarize, engine, meeting_asr, paths, speakers
 from tests import acoustics
 from tests import model_metrics as score
 
 STREAM_DIGEST = "a5c435f294eea8f88ce68dd27b8c3bfea7f777cb2fbba04fcd30eaa555f429ae"
 CHANNELS = ("Array1-01", "Mix-Headset")
 MEETINGS = ("ES2004a", "TS3003a", "EN2002a")
-ENGINES = ("small", "base", "parakeet", "asr320", "app")
+ENGINES = ("small", "base", "parakeet", "asr320", "app", "cohere")
 SOURCE = "Recording"
 
 
@@ -110,7 +110,7 @@ def fixed(source, path, args, turns, method):
     return rows
 
 
-def application(source, args, turns):
+def application(source, args, turns, method="app"):
     """Use the shipping transcription pipeline with the same measured speaker turns."""
     rows = []
     render = speakers.render
@@ -128,10 +128,16 @@ def application(source, args, turns):
             meeting=True,
             label_speakers=True,
             cpu=args.cpu,
-            meeting_engine="auto",
+            meeting_engine="cohere" if method == "cohere" else "auto",
             report=reports.append,
         )
     print("Engines", *reports, flush=True)
+    if method == "cohere" and not all(
+        s.startswith("Cohere Transcribe 2") and " + " not in s for s in reports
+    ):
+        raise RuntimeError(
+            "The Cohere comparison encountered a fallback. Check installed files and runtime."
+        )
     return rows
 
 
@@ -144,6 +150,8 @@ def run(args):
         work = Path(root)
         if args.parakeet:
             stack.enter_context(patch.object(paths, "PARAKEET", args.parakeet))
+        if "cohere" in args.engines and not cohere_asr.available():
+            raise ValueError("Install the verified Cohere Q8 engine.")
         if "parakeet" in args.engines and not meeting_asr.available():
             raise ValueError("Select a verified Parakeet model.")
         if "asr320" in args.engines:
@@ -176,8 +184,8 @@ def run(args):
                 for method in args.engines:
                     started = time.monotonic()
                     rows = (
-                        application(f, args, turns)
-                        if method == "app"
+                        application(f, args, turns, method)
+                        if method in ("app", "cohere")
                         else fixed(f, work / "test.wav", args, turns, method)
                     )
                     stats = score.words(ref, rows, mapping, overlap)

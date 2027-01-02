@@ -7,7 +7,7 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import archive, audio, engine, meeting_asr, policy, voices
+from . import archive, audio, cohere_asr, engine, meeting_asr, policy, voices
 from .ui_parts import add, button, column, dialog, label, pad, row
 
 
@@ -104,11 +104,16 @@ def settings(owner):
             speech,
             "Saves new questions and complete Codi replies as unencrypted text on this device. Turning this off or using Clear in Talk deletes the saved text. Audio has separate settings.",
         )
-    models = choice(speech, "Meeting speech", meeting_asr.CHOICES, options["meeting_engine"])
+    engines = meeting_asr.CHOICES.copy()
+    if not cohere_asr.installed() and options["meeting_engine"] != "cohere":
+        engines.pop("cohere")
+    models = choice(speech, "Meeting speech", engines, options["meeting_engine"])
     fields["meeting_engine"] = models.get_active_id
     explain(
         speech,
-        "Automatic uses verified Parakeet for recorded meetings when installed, with Whisper Small as fallback. Try Small for frequent overlap. Check labels against audio.",
+        "Automatic uses Parakeet when installed, with Whisper Small as fallback. "
+        + ("Cohere is an optional English pass for difficult recordings. " if "cohere" in engines else "")
+        + "Check speaker labels and overlapping speech against the audio.",
     )
     sound = page("Audio")
     routes = Routes(sound, fields, options)

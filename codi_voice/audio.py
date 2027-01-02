@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, diarize, meeting_asr, paths, policy, presence, speakers, wave_io
+from . import archive, cohere_asr, diarize, meeting_asr, paths, policy, presence, speakers, wave_io
 from .capture_state import RESERVE, Controls
 from .engine import Cancelled, check, terminate, transcribe
 from .speakers import stamp
@@ -588,10 +588,10 @@ def _boundary(raw, offset, spans, maximum=30):
     return (end_sample - quiet * 320 - 800) * 2
 
 
-def _clips(label, file, turns, stop, *, parakeet=False):
+def _clips(label, file, turns, stop, *, parakeet=False, cohere=False):
     pending = b""
     frames = 0
-    seconds = meeting_asr.WINDOW if parakeet else 30 if turns else WINDOW
+    seconds = cohere_asr.WINDOW if cohere else meeting_asr.WINDOW if parakeet else 30 if turns else WINDOW
     maximum = seconds * RATE * 2
     while True:
         check(stop)
@@ -635,8 +635,14 @@ def recognize(
     engines = set()
     if meeting_engine is not None and meeting_engine not in meeting_asr.CHOICES:
         raise ValueError("Choose a supported meeting recognizer.")
-    prefer = meeting and meeting_engine in ("auto", "parakeet")
-    parakeet = prefer and meeting_asr.available()
+    selected_cohere = meeting and meeting_engine == "cohere"
+    if selected_cohere:
+        progress("Checking the Cohere speech model on this device.")
+    cohere = selected_cohere and cohere_asr.available()
+    if selected_cohere and not cohere:
+        progress("Cohere unavailable. Using the automatic meeting recognizer.")
+    prefer = meeting and meeting_engine in ("auto", "parakeet", "cohere")
+    parakeet = prefer and not cohere and meeting_asr.available()
     if meeting and meeting_engine:
         quick = meeting_engine == "base"
     if prefer and not parakeet and meeting_engine == "parakeet":
@@ -677,10 +683,17 @@ def recognize(
                     status=lambda engine, src=label: progress(f"Finding speakers · {src} · {engine}"),
                 )
         streams = [
-            _clips(label, f, turns.get(label), stop, parakeet=parakeet) for label, f in files.items()
+            _clips(label, f, turns.get(label), stop, parakeet=parakeet, cohere=cohere)
+            for label, f in files.items()
         ]
         queue = deque()
         chunks = heapq.merge(*streams, key=lambda item: item[0])
+
+        def shorter(at, label, raw):
+            length = 24 * RATE * 2
+            for i in range(0, len(raw), length):
+                queue.append((at + i / (2 * RATE), label, raw[i : i + length]))
+
         # Never add an empty long pass and its retry to the same transcript.
         while True:
             retry = bool(queue)
@@ -697,8 +710,11 @@ def recognize(
             nearby = [span for span in turns.get(label, ()) if span[1] > at and span[0] < end]
             detected = nearby if (speaker_count != 1 or (label == PLAYBACK and MIC in tracks)) else []
             power = level(raw)
-            if len(raw) < RATE * 0.3 or not power or (power < 0.001 and not detected):
+            if len(raw) < RATE * 0.3 or not power or (power < 0.001 and not detected and not cohere):
                 lines.extend(meeting_asr.missing([], detected, at, seconds, label))
+                continue
+            if selected_cohere and not cohere and seconds > 30 and not retry:
+                shorter(at, label, raw)
                 continue
             if meeting:
                 progress(f"Transcribing {stamp(at)} of {stamp(duration)} · {label}")
@@ -708,26 +724,39 @@ def recognize(
                 out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
                 out.writeframes(raw)
             buf.seek(0)
-            if parakeet:
+            if cohere or parakeet:
+                method = "cohere2-q8-verbatim-en" if cohere else "parakeet"
                 result = stage(
-                    f"v1:parakeet:{label}:{at}:{len(raw)}",
-                    meeting_asr.recognize,
+                    f"v1:{method}:{label}:{at}:{len(raw)}",
+                    cohere_asr.recognize if cohere else meeting_asr.recognize,
                     Path(f"/proc/self/fd/{clip}"),
                     seconds,
                     stop,
                     cpu,
                 )
                 if result:
-                    engines.add("Parakeet " + ("CPU" if result["device"] == "cpu" else "GPU"))
+                    name = "Cohere Transcribe 2" if cohere else "Parakeet"
+                    engines.add(name + " " + ("CPU" if result["device"] == "cpu" else "GPU"))
                     words = result["words"]
                     if not words and seconds > 30 and not retry:
                         progress("Checking quiet speech in shorter sections.")
-                        length = 24 * RATE * 2
-                        for i in range(0, len(raw), length):
-                            queue.append((at + i / (2 * RATE), label, raw[i : i + length]))
+                        shorter(at, label, raw)
                         continue
                     lines.extend(meeting_asr.missing(words, detected, at, seconds, label))
                     lines.extend(meeting_asr.lines(words, nearby, at, label, labeled=labeled))
+                    continue
+                if cohere:
+                    cohere = False
+                    parakeet = meeting_asr.available()
+                    progress("Cohere stopped. Continuing with the automatic recognizer.")
+                    if seconds > 30:
+                        shorter(at, label, raw)
+                    else:
+                        queue.appendleft((at, label, raw))
+                    continue
+                if seconds > 30 and not retry:
+                    progress("Checking speech in shorter sections.")
+                    shorter(at, label, raw)
                     continue
                 progress("Using Whisper Small for this section.")
             engines.add("Whisper Base" if quick else "Whisper Small")

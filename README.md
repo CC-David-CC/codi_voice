@@ -109,7 +109,7 @@ Start Codi while your editor is active or enable the optional hold shortcut belo
 
 For two tracks, **Mic** and **PC** each show the time written to that file. The main timer follows the longer recording. A bookmark stores each live track’s own position. If a source disconnects it gets no further bookmarks. At half a second of difference Codi warns about the track times. Device startup and buffering can affect the order of words across tracks. The app leaves original samples unchanged.
 
-**Settings → General → Meeting speech** defaults to Automatic. With [the optional Parakeet model](#optional-english-meeting-recognition), Codi uses Parakeet for recorded meetings. Otherwise it uses Whisper Small. Automatic tries the GPU first unless you selected CPU. For frequent interruptions or overlapping voices, compare Whisper Small. Use a new project and **Recordings** to transcribe the same audio with different settings.
+**Settings → General → Meeting speech** defaults to Automatic. With [the optional Parakeet model](#optional-english-meeting-recognition), Codi uses Parakeet for recorded meetings. Otherwise it uses Whisper Small. Automatic tries the GPU first unless you selected CPU. The optional [Cohere Transcribe 2 Q8](#optional-cohere-transcribe-2) pass gave the fewest word errors in our [English meeting comparison](docs/benchmarks.md). It can keep fillers and repetitions. Speaker labels still come from the separate speaker models.
 
 Use **Find → Unclear** to step through uncertain speaker labels and **Check audio** markers. A blank marker means Codi detected possible speech but found no words there. Tap the timestamp, listen and fill in what you can verify. **Projects → Audio** shows the recognizer and review counts for a completed job. The checks miss some errors. Always verify consequential statements against the audio.
 
@@ -130,6 +130,16 @@ Each result names the track, meeting and date. A two-track bookmark has one resu
 **Name bookmark** changes the searchable label for this recording wherever it is used. The name stays with the WAV even when recognition is pending, failed, corrected or repeated. Clear the name to keep just the position. Names follow audio retention and are included in backups. Search reads the current saved revisions, shows up to 3,000 results from recently updated projects, and saves no query history. A label is useful even if the recognizer missed the actual phrase.
 
 For recordings you plan to keep, check **Settings → Recordings** and any fixed retention period before starting. Personal Meeting audio defaults to **Until I delete it**. Use **Projects → Backups** to put a verified independent copy on another drive. File identity checks use local file metadata. Keep originals intact and use backup and restore to move a linked project.
+
+### Improve an old recording
+
+1. Choose a take in **Recordings**, or find a bookmark or timed line in **Meeting → Projects → Find passage**. Choose **New transcript…**.
+2. Name the new project, pick a speech model and check the microphone speaker count. Confirm **Start new transcript**. Only this pass uses these choices. For a project containing several takes, this processes the selected recording and its available tracks.
+3. Compare the two projects using the same named bookmark. **Projects → Audio** shows the engines that actually ran. Check the audio before adopting a different reading.
+
+![Making a separate transcript from both tracks with the optional English recognizer](docs/new-transcript.png)
+
+Both projects share the original WAVs, bookmarks and audio retention date. Each keeps its own words, speaker labels, notes and corrections. Changing a bookmark name affects both. Removing a project leaves the recording available. Deleting or expiring the recording stops playback in **every** linked project. Back up each project you want to preserve.
 
 ### Return to a meeting
 
@@ -252,6 +262,21 @@ python3 tools/prepare_parakeet.py
 ```
 
 The tool verifies the source and conversion, uses a temporary CPU PyTorch environment and runs the converter without network access. Restart Codi after installation. For a disconnected device use `--gguf FILE` with the exact verified conversion, or `--offline DIR` with the pinned checkpoint, converter archive and an already populated uv package cache. See [measurements, versions and attribution](docs/benchmarks.md) for details. Codi keeps the normal Whisper path available if Parakeet is missing or fails.
+
+### Optional Cohere Transcribe 2
+
+On a personal Linux x86-64 installation use the same `bubblewrap` dependency as above. Parakeet is optional. Allow at least 3 GiB of additional disk space. Run these commands from the checkout as your regular user.
+
+```bash
+python3 tools/prepare_cohere.py
+~/.local/bin/codi-voice --doctor
+```
+
+Restart Codi and select **New transcript… → Meeting speech → Cohere Transcribe 2** for a single recording. To use it for future meetings choose **Settings → General → Meeting speech**. This leaves dictation, live conversation and Chats unchanged. Automatic continues to prefer Parakeet.
+
+The [installer](tools/prepare_cohere.py) pins the [Q8 conversion](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) and [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61) Linux Vulkan build. For offline installation pass `--offline DIR` with `cohere-transcribe-2-q8_0.gguf` and `crispasr-linux-x86_64-vulkan.tar.gz`. This optional download is separate from the standard managed bundle.
+
+Codi uses English verbatim mode with word times. It checks the model and runtime files and runs bounded sections in a private worker without network access. An unavailable Vulkan backend falls back to CPU. If both fail, Codi can continue using the automatic recognizer. Selected CPU mode skips GPU inference. No Cohere account is required. See [measured performance and limitations](docs/benchmarks.md#cohere-on-the-ally).
 
 ### Check setup or recover settings
 
