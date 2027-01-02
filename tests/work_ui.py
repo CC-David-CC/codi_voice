@@ -15,7 +15,7 @@ from codi_voice.ui_parts import put, read
 from tests.test_activity import Server
 
 
-def voice(dialog, root, pump):
+def voice(dialog, root, pump, ready, question, kind):
     assert os.getenv("PULSE_SERVER", "").startswith("unix:/tmp/codi-audio.")
     assert subprocess.check_output(["pactl", "get-default-source"], text=True).strip() == "qa_input.monitor"
     with (
@@ -26,7 +26,9 @@ def voice(dialog, root, pump):
         patch.dict(dialog.owner.options, microphone="qa_speech"),
     ):
         sample = paths.CACHE / "ask.wav"
-        engine.Speaker().synthesize("Which projects are waiting on me?", sample)
+        engine.Speaker().synthesize(question, sample)
+        dialog.select("all")
+        before_calls = dialog.board
         paths.private(paths.RECORDINGS)
         before = set(paths.RECORDINGS.iterdir())
         dialog.mic.clicked()
@@ -52,19 +54,33 @@ def voice(dialog, root, pump):
             pump(0.1)
             if not dialog.busy:
                 break
-        assert "waiting" in dialog.entry.get_text().lower(), (
+        assert dialog.board is before_calls
+        assert dialog.entry.get_text().strip(), (
             dialog.entry.get_text(),
             dialog.status.get_text(),
         )
         assert dialog.filter == "all" and not dialog.request
         dialog.ask_button.clicked()
-        pump(0.15)
-        assert dialog.filter == "waiting", dialog.entry.get_text()
+        ready()
+        if kind == "Astra":
+            assert dialog.report and dialog.report.head.chat.nickname == kind, (
+                dialog.entry.get_text(),
+                dialog.status.get_text(),
+            )
+        else:
+            assert dialog.filter == kind and dialog.board is not before_calls, (
+                kind,
+                dialog.entry.get_text(),
+                dialog.status.get_text(),
+            )
+        assert not dialog.action
         new = set(paths.RECORDINGS.iterdir()) - before
         assert len(new) == 1
         folder = new.pop()
         assert folder.name.endswith("Chats") and (folder / "Microphone.wav").stat().st_size > 50000
-        print("Spoken Work question, local recognition, review before Ask and one saved Chats take passed")
+        print(
+            f"Spoken Work question ({kind}), local recognition, review before Ask and one saved Chats take passed"
+        )
 
 
 def check(w, output, pump, save):
@@ -119,10 +135,29 @@ def check(w, output, pump, save):
                 run.assert_not_called()
                 assert not dialog.busy
             if os.getenv("CODI_TEST_VOICE_ROOT") and os.getenv("CODI_TEST_WORK"):
-                voice(dialog, Path(os.environ["CODI_TEST_VOICE_ROOT"]), pump)
+                for question, kind in (
+                    ("Which projects are waiting on me?", "waiting"),
+                    ("What is Astra working on?", "Astra"),
+                    ("Which GPU workers are waiting for instructions?", "gpu_waiting"),
+                ):
+                    voice(dialog, Path(os.environ["CODI_TEST_VOICE_ROOT"]), pump, ready, question, kind)
             ask("Which projects are waiting on me?")
             assert len(dialog.rows.get_children()) == 1
             assert "Waiting" in dialog.filters["waiting"].get_label()
+            before_calls = len([x for x, _ in server.calls if x == "thread/list"])
+            ask("Which GPU workers are waiting for instructions?")
+            assert len([x for x, _ in server.calls if x == "thread/list"]) > before_calls
+            assert dialog.filter == "gpu_waiting" and dialog.filters["gpu"].get_active()
+            assert len(dialog.buttons) == 1 and next(iter(dialog.buttons))[-1] == "2"
+            assert "Hardware availability is unknown" in read(dialog.text)
+            assert "Needs approval" in read(dialog.text)
+            assert dialog.dlg.get_size().width <= Gdk.get_default_root_window().get_width()
+            save(dialog.dlg, output / "Work-gpu.png")
+            dialog.refresh.clicked()
+            ready()
+            assert dialog.filter == "gpu_waiting" and len(dialog.buttons) == 1
+            dialog.filters["gpu"].clicked()
+            assert dialog.filter == "gpu" and dialog.filters["gpu"].get_active()
             ask("What is Astra working on?")
             assert dialog.report.head.chat.nickname == "Astra"
             assert dialog.buttons[dialog.report.head.chat.key].get_active()

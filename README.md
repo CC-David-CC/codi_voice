@@ -334,18 +334,21 @@ Drafts are separate by computer, provider and chat or new project selection. Swi
 
 ### Work
 
-In **Chats**, choose the computer, project scope and account, then tap **Work**. Use **Working** or **Waiting** to narrow the list. **Refresh** checks for changes. Type a question or tap **Speak → Finish**, check the recognized words and tap **Ask**. Personal Work recordings are saved under Chats. The questions below use a small local set of phrases. Asking for a report reads that server's activity without starting an inference request.
+In **Chats**, choose the computer, project scope and account, then tap **Work**. Use **Working**, **Waiting** or **GPU** to narrow the list. An overview question refreshes the list before answering. With the dictionary allowed, Work gives local speech recognition up to 12 short worker nicknames from this account and scope. Your dictionary takes priority. **Refresh** checks for changes. Type a question or tap **Speak → Finish**, check the recognized words and tap **Ask**. Personal Work recordings are saved under Chats. The questions below use a small local set of phrases. Asking for a report reads that server's activity without starting an inference request.
 
 | Try saying | What to expect |
 | --- | --- |
 | “What is Astra working on?” | Matches a worker, chat or project name and shows the latest reported update. Pick the intended job if several match. |
 | “Which projects are waiting on me?” | Lists chats flagged by the server for input or approval. The original client owns its prompts. |
+| “Which GPU workers are waiting for instructions?” | Finds chats with GPU worker labels and a server request for input or approval. Try “Show all GPU workers” to include idle chats. |
 | “Read me the last three failed tests.” | Checks up to 120 recent events for recognizable failing test runs in the selected chat. Reports up to three test names or runner failures. A failed command alone does not prove a test failed. |
 | “Summarize the changes before I approve them.” | Lists recorded file changes, status and approximate line counts on the latest turn. Shell edits may be missing. Review the diff in the original client. |
 | “Tell the 4090 worker to continue the benchmark.” | **Use draft** opens a proposal for review in Chats. Check the destination, permissions and text before sending. Some child workers only accept messages through a parent. |
 | “Read me the results when the job finishes.” | Tap **Read when done** to follow this turn. Leave Chats in the foreground on that computer, account and project to hear the result. **Unfollow** cancels the announcement. |
 
 ![Work showing a synthetic job and one recorded change](docs/work.png)
+
+**GPU** uses worker names, roles and explicit chat titles such as “GPU worker” or “4090 worker”. Give a chat a recognizable title in its client if needed. This filter reports chat state only. It cannot detect hardware availability, utilization or unlabelled machines. “Waiting” means the server is asking for a response. An idle chat has no such request.
 
 Work checks up to 90 recent conversations and 180 additional loaded or selected IDs, excluding archives. It labels a partial list. It checks the newest 12 turns for a followed result. Closing Codi clears these reminders. Spoken results can be heard by anyone nearby.
 

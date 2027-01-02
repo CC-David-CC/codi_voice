@@ -145,6 +145,74 @@ class TestWork(unittest.TestCase):
         self.assertEqual(len(board.select("waiting")), 1)
         self.assertNotIn("remote", board.describe())
 
+    def test_worker_filter_requires_a_worker_label_and_an_input_flag(self):
+        def active(flag):
+            return {"type": "active", "activeFlags": [flag]}
+
+        self.server.rows += [
+            thread(
+                "x",
+                "Collect",
+                agentNickname="Astra",
+                agentRole="GPU-worker",
+                status=active("waitingOnUserInput"),
+            ),
+            thread("y", "Compile", agentNickname="gpu-0"),
+            thread("z", "Run", agentRole="RTX 5090", status={"type": "idle"}),
+            thread("future", "GPU worker", status=active("retrying")),
+            thread(
+                "cpu",
+                "Review GPU memory",
+                model="test-gpu",
+                cwd="/home/tester/Projects/GPU",
+                status=active("waitingOnApproval"),
+            ),
+            thread("fallback", None, preview="4090 worker", status=active("waitingOnApproval")),
+        ]
+        board = activity.board(self.server)
+        self.assertEqual({c.id for c in board.select("gpu")}, {"2", "x", "y", "z", "future"})
+        self.assertEqual({c.id for c in board.select("gpu_waiting")}, {"2", "x"})
+        self.assertEqual({c.id for c in board.select("gpu_active")}, {"y"})
+        self.assertEqual({c.id for c in board.select("waiting")}, {"2", "x", "cpu", "fallback"})
+        spoken = board.describe("gpu_waiting")
+        self.assertIn("Hardware availability is unknown", spoken)
+        for label in ("Needs approval", "Needs input", "GPU-worker", "Astra", "4090 worker"):
+            self.assertIn(label, spoken)
+        self.assertNotIn("Review GPU memory", spoken)
+        self.assertNotIn("gpu-0", spoken)
+        self.assertIn("partial", replace(board, limited=True).describe("gpu"))
+        self.assertIn("Live list unavailable", replace(board, live=False).describe("gpu"))
+        self.assertIn("No labeled GPU workers", activity.Board(()).describe("gpu_waiting"))
+
+    def test_work_hints_are_short_deduplicated_names_only(self):
+        board = activity.Board(
+            tuple(
+                replace(self.chat, nickname=name, title="secret_title", role="secret_role")
+                for name in (
+                    "Astra",
+                    "astra",
+                    "QCodex",
+                    "send",
+                    "Run",
+                    "approve",
+                    "Run commands",
+                    "/etc",
+                    "12",
+                    "a" * 44,
+                    "Nova",
+                    "Astra\nZ",
+                )
+            )
+        )
+        self.assertEqual(work_query.recognition_hint("QCodex, Qwen.", board), "Astra, Nova, QCodex, Qwen.")
+        self.assertEqual(work_query.recognition_hint("Qwen.", None), "Qwen.")
+        self.assertEqual(work_query.recognition_hint("Qwen.", board, limit=6), "Qwen.")
+        many = activity.Board(tuple(replace(self.chat, nickname=f"Agent{i}") for i in range(200)))
+        hint = work_query.recognition_hint("", many)
+        self.assertEqual(len(hint.split(", ")), 12)
+        self.assertLessEqual(len(work_query.recognition_hint("é" * 236 + ".", many).encode()), 480)
+        self.assertEqual(work_query.matches("Aster", board.entries), ())
+
     def test_status_and_code_evidence(self):
         status = activity.report(self.server, self.chat)
         self.assertIn("latest build", status.detail)
@@ -232,6 +300,14 @@ class TestWork(unittest.TestCase):
             ("Read me the last three failed tests.", "tests", ""),
             ("Tell the 4090 worker to continue the benchmark.", "draft", "4090 worker"),
             ("Which projects are waiting on me?", "waiting", ""),
+            ("Which workers are waiting for instructions?", "waiting", ""),
+            ("Which GPU workers are waiting for instructions?", "gpu_waiting", ""),
+            ("Read me the G.P.U. agents awaiting input.", "gpu_waiting", ""),
+            ("What GPU jobs are currently working?", "gpu_active", ""),
+            ("Show all GPU workers.", "gpu", ""),
+            ("Show all G P U workers.", "gpu", ""),
+            ("Which GPU workers need my approval?", "gpu_waiting", ""),
+            ("Tell GPU worker to wait for instructions.", "draft", "GPU worker"),
             ("Summarize the changes before I approve them.", "changes", ""),
             ("Read me the results when the job finishes.", "follow", "the job"),
             ("Stop the current task", "stop", "the current task"),

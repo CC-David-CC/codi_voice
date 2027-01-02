@@ -174,10 +174,13 @@ class Work:
         rail.set_size_request(332 if compact else 365, -1)
         filters = add(rail, row(3))
         self.filters = {}
-        for key, title in (("all", "All"), ("active", "Working"), ("waiting", "Waiting")):
+        for key, title in (("all", "All"), ("active", "Working"), ("waiting", "Waiting"), ("gpu", "GPU")):
             self.filters[key] = add(
                 filters, button(title, lambda k=key: self.select(k), style="scope", toggle=True), True
             )
+        self.filters["gpu"].get_accessible().set_description(
+            "GPU worker labels in this account, without device telemetry"
+        )
         self.scroll = add(rail, Gtk.ScrolledWindow(), True)
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.rows = column(5)
@@ -268,7 +271,7 @@ class Work:
         self.accept.set_sensitive(idle and bool(self.report))
         self.accept.set_label("Use draft" if self.request and self.request.kind == "draft" else "Open chat")
         for key, b in self.filters.items():
-            b.set_active(key == self.filter)
+            b.set_active(key == self.filter or (key == "gpu" and self.filter in activity.GPU_FILTERS))
             b.set_sensitive(idle and self.board is not None)
         for key, b in self.modes.items():
             b.set_sensitive(idle and self.chosen is not None and self.board is not None)
@@ -324,9 +327,14 @@ class Work:
 
         threading.Thread(target=task, name="work-panel", daemon=False).start()
 
-    def reload(self):
+    def reload(self, category=None, read_aloud=False):
         if self.busy:
             return
+        explicit = category is not None
+        if category is None:
+            category = (
+                self.filter if self.filter in self.filters or self.filter in activity.GPU_FILTERS else "all"
+            )
         self.report = self.request = self.pending = self.board = None
         self.buttons.clear()
         self.speech = ""
@@ -338,8 +346,8 @@ class Work:
         def ready(board):
             self.board = board
             self.chosen = next((c for c in board.entries if self.chosen and c.key == self.chosen.key), None)
-            self.select("all")
-            if self.chosen:
+            self.select(category, read_aloud)
+            if self.chosen and not explicit:
                 self.inspect("status")
 
         self.run(
@@ -358,11 +366,25 @@ class Work:
         self.filter = category
         self.render(self.board.select(category))
         self.speech = self.board.describe(category)
-        self.title.set_text("Account overview")
+        self.title.set_text(
+            {
+                "gpu": "GPU worker labels",
+                "gpu_waiting": "GPU workers · waiting",
+                "gpu_active": "GPU workers · working",
+            }.get(category, "Account overview")
+        )
+        if category in activity.GPU_FILTERS:
+            self.speech = (
+                f"{self.product} on {self.machine.name}. {self.machine.scope.label}. " + self.speech
+            )
         put(
             self.text,
             self.speech
-            + "\n\nChoose a job or ask about a worker by name. Try “Read me the last three failed tests” for a selected job.",
+            + (
+                "\n\nMatches names and roles such as GPU worker or 4090 worker. Waiting requires the server to request input or approval."
+                if category in activity.GPU_FILTERS
+                else "\n\nChoose a job or ask about a worker by name. Try “Read me the last three failed tests” for a selected job."
+            ),
         )
         self.sync()
         self.info(
@@ -481,8 +503,8 @@ class Work:
         except (ValueError, PermissionError) as exc:
             self.info(str(exc))
             return
-        if request.kind in self.filters:
-            self.select(request.kind, request.read)
+        if request.kind in self.filters or request.kind in activity.GPU_FILTERS:
+            self.reload(request.kind, request.read)
             return
         matches = work_query.matches(request.target, self.board.entries, self.chosen)
         if len(matches) == 1:
@@ -552,7 +574,11 @@ class Work:
         state = audio.Controls()
         state.guard = presence.Guard()
         opts = self.owner.options.copy()
-        hint = self.owner.words.prompt() if policy.allowed("dictionary") else ""
+        hint = (
+            work_query.recognition_hint(self.owner.words.prompt(), self.board)
+            if policy.allowed("dictionary")
+            else ""
+        )
 
         def update(stop, msg):
             if not self.closed and self.stop is stop and not stop.is_set():

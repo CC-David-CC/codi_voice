@@ -70,6 +70,7 @@ class Chat:
     nickname: str = ""
     role: str = ""
     parent: str = ""
+    named: bool = True
 
     @property
     def key(self):
@@ -128,6 +129,7 @@ class Chat:
             oneline(row.get("agentNickname"), 80),
             oneline(row.get("agentRole"), 80),
             oneline(row.get("parentThreadId"), 160),
+            bool(oneline(row.get("name"))),
         )
 
 

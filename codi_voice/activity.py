@@ -31,6 +31,29 @@ def belongs(session, chat):
     return matches[0]
 
 
+GPU_FILTERS = ("gpu", "gpu_waiting", "gpu_active")
+_GPU_TOKEN = re.compile(r"\b(?:gpu\d*|cuda|(?:rtx|gtx)\s*\d{3,4}(?:ti)?|(?:a|h|b)\d{3}|mi\d{3}x?)\b", re.I)
+_GPU_ROLE = re.compile(
+    r"\b(?:gpu(?:s|\d*)?|cuda|(?:rtx|gtx)\s*\d{3,4}(?:ti)?|(?:a|h|b)\d{3}|mi\d{3}x?|[345]\d{3}(?:ti)?)\s+(?:workers?|agents?|nodes?|runners?|jobs?)\b",
+    re.I,
+)
+
+
+def gpu_label(chat):
+    """Labels identify candidates only. Model names, previews and projects say nothing about a worker."""
+    for field in (chat.nickname, chat.role):
+        text = re.sub(r"[-_.]+", " ", field)
+        if _GPU_TOKEN.search(text) or _GPU_ROLE.search(text):
+            return field
+    if chat.named and _GPU_ROLE.search(re.sub(r"[-_.]+", " ", chat.title)):
+        return chat.title
+    return ""
+
+
+def waiting(chat):
+    return any(flag in ("waitingOnApproval", "waitingOnUserInput") for flag in chat.flags)
+
+
 @dataclass(frozen=True)
 class Board:
     entries: tuple[chats.Chat, ...]
@@ -38,8 +61,11 @@ class Board:
     live: bool = True
 
     def select(self, category):
+        if category in GPU_FILTERS:
+            base = self.select({"gpu": "all", "gpu_waiting": "waiting", "gpu_active": "active"}[category])
+            return tuple(x for x in base if gpu_label(x))
         if category == "waiting":
-            return tuple(x for x in self.entries if x.flags)
+            return tuple(x for x in self.entries if waiting(x))
         if category == "active":
             return tuple(x for x in self.entries if x.state == "active" and not x.flags)
         if category == "all":
@@ -48,16 +74,34 @@ class Board:
 
     def describe(self, category="all"):
         found = self.select(category)
-        desc = [
-            f"{len(self.select('active'))} working. {len(self.select('waiting'))} waiting for input or approval."
-        ]
+        if category in GPU_FILTERS:
+            total = len(self.select("gpu"))
+            count = (
+                "No labeled GPU workers."
+                if total == 0
+                else f"{total} chat{'s' if total != 1 else ''} labeled for GPU work."
+            )
+            desc = [
+                count,
+                f"{len(self.select('gpu_active'))} working. {len(self.select('gpu_waiting'))} waiting for input or approval.",
+                "These are chat statuses. Hardware availability is unknown.",
+            ]
+        else:
+            desc = [
+                f"{len(self.select('active'))} working. {len(self.select('waiting'))} waiting for input or approval."
+            ]
         if not self.live:
             desc.append("Live list unavailable. Showing recent chats only.")
         elif self.limited:
             desc.append("Showing a partial list. Search Chats for older work.")
         else:
-            desc.append(f"Checked {len(self.entries)} saved chats.")
-        desc += [f"{name(c)}. {c.status or 'No active turn'}." for c in found[:8]]
+            desc.append(f"Checked {len(self.entries)} saved chat{'s' if len(self.entries) != 1 else ''}.")
+        for c in found[:8]:
+            status = c.status or "No active turn reported"
+            if category in GPU_FILTERS and gpu_label(c) == c.role and c.nickname:
+                desc.append(f"{c.role}. {name(c)}. {status}.")
+            else:
+                desc.append(f"{name(c)}. {status}.")
         if len(found) > 8:
             desc.append(f"Plus {len(found) - 8} more.")
         return " ".join(desc)

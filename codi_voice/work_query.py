@@ -28,8 +28,24 @@ def parse(text):
         who = re.search(r"\bwhen (.+?) (?:finishes|is done|completes|ends|is finished)\b", query)
         if who and read:
             return Request("follow", who[1])
+    gpu = bool(
+        re.search(
+            r"\b(?:g[ .-]*p[ .-]*u\.?s?)(?:[ -]+(?:workers?|agents?|jobs?|tasks?|projects?))\b", query
+        )
+    )
+    if gpu and re.search(
+        r"\b(?:waiting|awaiting|blocked|need(?:s)? (?:my |more )?(?:instructions?|input|approval|attention))\b",
+        query,
+    ):
+        return Request("gpu_waiting", read=read)
+    if gpu and re.fullmatch(
+        r"(?:(?:show|list|read|tell|which|what|about|me|the|are|all|active|working|running|currently) )*g[ .-]*p[ .-]*u\.?s?[ -]+(?:workers?|agents?|jobs?|tasks?|projects?)(?: (?:are|active|working|running|currently|now))*",
+        query,
+    ):
+        kind = "gpu_active" if re.search(r"\b(?:active|working|running)\b", query) else "gpu"
+        return Request(kind, read=read)
     if re.search(
-        r"\b(waiting (?:on|for) me|need(?:s)? (?:my )?(?:input|approval|attention)|blocked|waiting for approval)\b",
+        r"\b(waiting (?:on|for) me|need(?:s)? (?:my )?(?:input|approval|attention)|blocked|(?:waiting|awaiting) (?:for )?(?:my |more )?(?:approval|instructions?|input))\b",
         query,
     ):
         return Request("waiting", read=read)
@@ -68,6 +84,31 @@ def parse(text):
     if query.startswith(("tell ", "ask ", "message ", "send ", "approve ", "run ")):
         raise ValueError("Try “Tell the build worker to continue”. You’ll review the draft in Chats.")
     return Request("status", text, read=read)
+
+
+def recognition_hint(personal, board, limit=480):
+    """Only short announced nicknames from this filtered account. No previews or paths."""
+    if not board:
+        return personal
+    names = []
+    known = {term.strip().casefold() for term in personal.rstrip(".").split(",")}
+    for chat in board.entries:
+        name = chat.nickname.strip()
+        if (
+            len(names) >= 12
+            or name.casefold() in known
+            or not re.fullmatch(r"[^\W\d_][\w.-]{1,30}", name)
+            or name.casefold()
+            in {"stop", "approve", "tell", "run", "cancel", "send", "ask", "message", "interrupt"}
+        ):
+            continue
+        combined = ", ".join([*names, name] + ([personal.rstrip(".")] if personal else [])) + "."
+        if len(combined.encode()) <= limit:
+            names.append(name)
+            known.add(name.casefold())
+    if not names:
+        return personal
+    return ", ".join(names + ([personal.rstrip(".")] if personal else [])) + "."
 
 
 def words(text):
