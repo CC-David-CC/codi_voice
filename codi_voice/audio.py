@@ -138,10 +138,10 @@ def play(path, start, stop, progress, *, seconds=None, device="", expected=None)
             rate, channels = src.getframerate(), src.getnchannels()
             if src.getsampwidth() != 2 or channels not in (1, 2) or not 8000 <= rate <= 192000:
                 raise ValueError("Unsupported recording format.")
-            first = min(src.getnframes(), max(0, int(start * rate)))
+            first = min(src.getnframes(), max(0, round(start * rate)))
             left = src.getnframes() - first
             if seconds is not None:
-                left = min(left, int(rate * seconds))
+                left = min(left, round(rate * seconds))
             if left <= 0:
                 raise ValueError("Select a time before the end of the recording.")
             src.setpos(first)
@@ -152,8 +152,12 @@ def play(path, start, stop, progress, *, seconds=None, device="", expected=None)
                 fd = out.stdin.fileno()
                 os.set_blocking(fd, False)
                 selector.register(fd, selectors.EVENT_WRITE)
-                pending = b""
-                began = time.monotonic()
+                # A new output can drop its first few samples as it starts.
+                # Prime it with 40 ms of silence, outside the requested range.
+                # Only source frames advance the playhead or consume the clip.
+                lead = round(rate * 0.04)
+                pending = bytes(lead * channels * 2)
+                began = time.monotonic() + lead / rate
                 deadline = began + left / rate + 8
                 last = 0
                 while left > 0 or pending:
@@ -176,7 +180,7 @@ def play(path, start, stop, progress, *, seconds=None, device="", expected=None)
                         continue
                     now = time.monotonic()
                     if now - last >= 0.12:
-                        progress(min(src.tell() / rate, first / rate + now - began))
+                        progress(min(src.tell() / rate, first / rate + max(0, now - began)))
                         last = now
                 out.stdin.close()
                 while out.poll() is None:

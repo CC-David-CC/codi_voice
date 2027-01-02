@@ -4,9 +4,11 @@ set -euo pipefail
 umask 077
 PCM=${CODI_PCM:-${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice/engines/pulse/codi-pcm}
 test -x "$PCM"
+repo=$(cd "$(dirname "$0")/.." && pwd)
 timeout 35 bwrap --die-with-parent --new-session --unshare-pid --unshare-net --unshare-ipc \
   --unshare-user --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
   --tmpfs /etc --tmpfs /home --tmpfs /run --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind /etc/machine-id /etc/machine-id \
+  --ro-bind "$repo/codi_voice" /app/codi_voice --ro-bind "$repo/tests/playback_check.py" /app/playback_check.py \
   --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$PCM" /app/codi-pcm --chdir /app --clearenv \
   --setenv HOME /home/tester --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /tmp/session --dir /tmp/session --setenv GIO_USE_VFS local \
   dbus-run-session -- bash -euo pipefail -c '
@@ -43,4 +45,10 @@ timeout 35 bwrap --die-with-parent --new-session --unshare-pid --unshare-net --u
  test -z "$(pactl list short sink-inputs)"
  if ./codi-pcm play qa_output 16000 1 Absent </tmp/test; then exit 3; fi
  echo "Audio reached the selected monitor. PipeWire stopped both streams on unplug."
+ # Disable rate conversion only in this private sound server. A resampler
+ # would alter the source samples before the byte comparison.
+ pw-metadata -n settings 0 clock.force-rate 16000 >/dev/null
+ pactl load-module module-null-sink sink_name=qa_output channels=1 rate=16000 >/dev/null
+ sleep .6
+ python3 -B playback_check.py
 '

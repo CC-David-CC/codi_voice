@@ -73,6 +73,40 @@ class Storage(unittest.TestCase):
         with wave_io.decoded(recording) as pcm:
             self.assertEqual(pcm.getnframes(), 16000 * 7)
 
+    def test_seek_primes_output_without_spending_source_frames(self):
+        # Pipe to an inert consumer. No device or user sound server is involved.
+        real_popen = audio.sp.Popen
+        for rate, channels in ((8000, 1), (16000, 1), (44100, 2), (192000, 2)):
+            with self.subTest(rate=rate, channels=channels), tempfile.TemporaryFile() as received:
+                frame = 2 * channels
+                size = 2 * rate * frame
+                pcm = (bytes(range(1, 252)) * (size // 251 + 1))[:size]
+                with wave.open(str(self.file), "wb") as out:
+                    out.setparams((channels, 2, rate, 0, "NONE", "pcm"))
+                    out.writeframes(pcm)
+                before = self.file.read_bytes()
+
+                def sink(args, *, stdin, bufsize, stdout, stderr, target=received):
+                    self.assertEqual(args[1:3], ["play", "inert"])
+                    return real_popen(["cat"], stdin=stdin, bufsize=bufsize, stdout=target, stderr=stderr)
+
+                positions = []
+                with (
+                    patch.object(audio, "output_name", return_value="inert"),
+                    patch.object(audio.sp, "Popen", side_effect=sink),
+                ):
+                    audio.play(self.file, 1.001, self.stop, positions.append, seconds=0.127)
+                received.seek(0)
+                first = round(1.001 * rate)
+                end = first + round(0.127 * rate)
+                self.assertEqual(
+                    received.read(), bytes(round(rate * 0.04) * frame) + pcm[first * frame : end * frame]
+                )
+                self.assertEqual(self.file.read_bytes(), before)
+                self.assertEqual(positions[-1], end / rate)
+                self.assertEqual(positions, sorted(positions))
+                self.assertGreaterEqual(positions[0], first / rate)
+
     def test_valid_audio_replaced_before_playback(self):
         self.file.write_bytes(sample())
         expected = projects.fingerprint(self.file)

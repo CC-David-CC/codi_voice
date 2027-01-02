@@ -35,6 +35,7 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 
 - [x] Separate speakers locally, edit names, reassign one line and replay a timestamp.
 - [x] Give every recording and utterance a permanent ID. Repeated timestamps across appended recordings must always play the intended source.
+- [x] Verify the audio from bookmarked positions sample by sample on private PulseAudio and PipeWire outputs. Test the first and last frames and fractional seconds.
 - [x] Reopen projects with their original tracks, timestamps, corrections, speaker assignments, bookmarks, notes and revision history.
 - [x] Page through large libraries, cancel outdated searches and previews, listen without losing edits and retry a failed title, notes and category save together.
 - [x] Back up a complete saved project to an encrypted file. Verify it, restore a separate copy on another installation and test interrupted recovery.
@@ -66,6 +67,8 @@ A reviewer should be able to tap an action item, hear the conversation that supp
 - [x] Embed the native terminal, switch to a readable transcript in the same thread, and support All projects or one selected folder.
 - [x] Start with the two local app servers. Make it easy to name and test an additional host, keep account boundaries clear and show the destination on every review.
 - [x] Answer questions about active workers, failed tests, blocked projects and recorded changes. Read results aloud when the user asks to follow a job.
+- [x] Recognize worker nicknames and list GPU workers by their reported name or role. Distinguish requests for input or approval from idle sessions. These labels do not measure hardware use.
+- [x] Resume a followed reply after network loss. Verify the exact server, account and turn before reading it once. Do not repeat actions on reconnect.
 - [x] Review a proposed instruction in the selected chat and stop a confirmed running turn with a fresh identity and status check.
 - [x] Review one-time commands and file changes on transcript turns Codi initiated. Preserve the native terminal's authority and return to it for its prompts.
 - [ ] Qualify additional prompt kinds and server versions. Support broader deployments only after confirming behavior across client and network failures.

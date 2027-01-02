@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from codi_voice import audio, paths
+from tests.playback_check import check_seek
 
 
 def pactl(*args):
@@ -117,5 +118,6 @@ if __name__ == "__main__":
     assert set(audio.device_choices("sinks")) == {"qa_input", "qa_output"}
     with tempfile.TemporaryDirectory() as tmp:
         paths.RECORDINGS = paths.private(Path(tmp) / "archive")
+        check_seek(Path(tmp))
         check(Path(tmp))
     print("No fallback on disconnect, retained both tracks, same-device reconnect and replay passed.")
