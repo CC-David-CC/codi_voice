@@ -61,6 +61,9 @@ elif [[ ${1:-} == --numbers ]]; then
 elif [[ ${1:-} == --work ]]; then
     export CODI_TEST_WORK=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"
+elif [[ ${1:-} == --quick ]]; then
+    export CODI_TEST_QUICK=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
+    bash tests/check-gui.sh "$2"
 elif [[ ${1:-} == --dictation ]]; then
     export CODI_TEST_INPUT=1 CODI_TEST_VOICE_ROOT="${XDG_DATA_HOME:-"$HOME/.local/share"}/codi-voice"
     bash tests/check-gui.sh "$2"

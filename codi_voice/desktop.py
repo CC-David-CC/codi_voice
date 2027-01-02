@@ -41,6 +41,17 @@ class Target:
     scale: int = 1
 
     @property
+    def label(self):
+        """Present reverse-DNS Craft classes as editor names in the review strip."""
+        name = self.app.rsplit(".", 1)[-1]
+        if name == "Xfce4-terminal":
+            return "Terminal"
+        if name.endswith("craft") and name.isascii() and name.islower() and name.isalpha():
+            stem = name[:-5]
+            return (stem.upper() if stem in {"cad", "pdf"} else stem.capitalize()) + "Craft"
+        return self.app
+
+    @property
     def terminal(self):
         return any(v in self.app.lower() for v in ("terminal", "konsole", "kitty", "xterm", "alacritty"))
 
@@ -70,7 +81,7 @@ def inspect_window(xid):
     if w is None or not w.is_viewable():
         raise RuntimeError("The active window is unavailable.")
     attrs = properties("-id", str(xid), "_NET_WM_PID", "WM_CLASS", "_NET_WM_WINDOW_TYPE")
-    classes = re.findall(r'"([^"]+)"', attrs)
+    classes = [name for name in re.findall(r'"([^"]*)"', attrs) if name.strip()]
     pid = re.search(r"_NET_WM_PID.*?=\s*(\d+)", attrs)
     if not classes or any(v in attrs.lower() for v in PRIVATE_CLASSES):
         raise RuntimeError("Choose a normal application window.")
@@ -215,7 +226,7 @@ def _pointer_state():
     return x, y
 
 
-def _x_input(target: Target, point: Point | None):
+def _x_input(target: Target, point: Point | None, *, session=None, action=None, guard=None):
     x11 = c.CDLL("libX11.so.6")
     xtest = c.CDLL("libXtst.so.6")
 
@@ -237,14 +248,60 @@ def _x_input(target: Target, point: Point | None):
         if active() != target:
             raise RuntimeError("The active app changed. Nothing sent.")
         if point is None:
-            keys = [0xFFE3] + ([0xFFE1] if target.terminal else []) + [0x76]
+            _pointer_state()
+            if session is not None:
+                from . import cli_keys
+
+                if session != cli_keys.foreground(target):
+                    raise RuntimeError("The terminal session changed. Nothing sent.")
+                if action is not None and not session.permitted(action):
+                    raise RuntimeError("This terminal shortcut is unavailable.")
+            if action is None:
+                policy.require("paste")
+                keys = [0xFFE3] + ([0xFFE1] if target.terminal else []) + [0x76]
+            elif session is not None and guard is not None and action in ("Enter", "Ctrl+C"):
+                keys = [0xFF0D] if action == "Enter" else [0xFFE3, 0x63]
+            else:
+                raise RuntimeError("Unavailable shortcut.")
             codes = [code(disp, k) for k in keys]
             if not all(codes):
-                raise RuntimeError("Paste shortcut unavailable. Use Copy.")
-            for k in codes:
-                key(disp, k, 1, 0)
-            for k in reversed(codes):
-                key(disp, k, 0, 0)
+                raise RuntimeError("Keyboard shortcut unavailable.")
+            if session is not None:
+                # GTK often focuses a tiny child of the active VTE window.
+                tree = subprocess.run(
+                    ["xwininfo", "-id", str(target.xid), "-children"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=1,
+                    errors="replace",
+                ).stdout
+                children = {int(v, 16) for v in re.findall(r"^\s+(0x[\da-fA-F]+)\s", tree, re.M)}
+                focus, revert = ul(), integer()
+                libfn(x11, "XGetInputFocus", integer, ptr, c.POINTER(ul), c.POINTER(integer))(
+                    disp, c.byref(focus), c.byref(revert)
+                )
+                if focus.value != target.xid and focus.value not in children:
+                    raise RuntimeError("The terminal lost keyboard focus. Nothing sent.")
+            # A disappearing onscreen keyboard can leave a key physically
+            # up but repeating on the virtual device. Never borrow that key.
+            held = (c.c_ubyte * 32)()
+            libfn(x11, "XQueryKeymap", integer, ptr, c.POINTER(c.c_ubyte))(disp, held)
+            if any(held[k // 8] & (1 << (k % 8)) for k in codes):
+                raise RuntimeError("Release the shortcut keys and try again.")
+            if session is not None and (active() != target or cli_keys.foreground(target) != session):
+                raise RuntimeError("The terminal session changed. Nothing sent.")
+            if guard is not None and guard.expired():
+                raise RuntimeError("Unlock the session and try again.")
+            pressed = []
+            try:
+                for k in codes:
+                    if not key(disp, k, 1, 0):
+                        raise RuntimeError("The desktop could not send the shortcut.")
+                    pressed.append(k)
+            finally:
+                for k in reversed(pressed):
+                    key(disp, k, 0, 0)
         else:
             px, py = _location(target, point)
             _pointer_state()
@@ -263,7 +320,15 @@ def _x_input(target: Target, point: Point | None):
         libfn(x11, "XCloseDisplay", integer, ptr)(disp)
 
 
-def paste(target: Target, text):
+def terminal_key(target, session, action, guard):
+    """One reviewed tap in a verified local CLI, never interpreted from speech."""
+    if not session or action not in ("Enter", "Ctrl+C") or not session.permitted(action):
+        raise RuntimeError("This terminal shortcut is unavailable.")
+    _x_input(target, None, session=session, action=action, guard=guard)
+    policy.audit("interrupt" if action == "Ctrl+C" else "terminal", session.product)
+
+
+def paste(target: Target, text, *, session=None, guard=None):
     policy.require("paste")
     if not target.owner or target != active():
         raise RuntimeError("Window changed. Use Copy or return to the intended app first.")
@@ -272,7 +337,10 @@ def paste(target: Target, text):
         raise RuntimeError("Nothing to paste.")
     copy(msg)
     Gdk.Display.get_default().sync()
-    _x_input(target, None)
+    if session is None and guard is None:
+        _x_input(target, None)
+    else:
+        _x_input(target, None, session=session, guard=guard)
     policy.audit("paste")
 
 

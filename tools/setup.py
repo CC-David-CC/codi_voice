@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from codi_voice import panel
 from codi_voice.paths import (
     CACHE,
     DATA,
@@ -401,7 +402,7 @@ def launcher(app, python):
     )
 
 
-def launchers():
+def launchers(panel_mic=None):
     appdir = DATA.parent / "applications"
     appdir.mkdir(parents=True, exist_ok=True)
     BIN.mkdir(parents=True, exist_ok=True)
@@ -426,6 +427,7 @@ def launchers():
             execute("desktop-file-validate", path)
     if shutil.which("update-desktop-database"):
         execute("update-desktop-database", appdir)
+    print("Quick Dictation microphone", panel.configure(appdir / panel.ITEM, panel_mic))
 
 
 def main():
@@ -433,6 +435,11 @@ def main():
     parser.add_argument("--artifacts", type=Path, help="use verified local model and engine archives")
     parser.add_argument("--prepare-only", action="store_true", help="install dependencies only")
     parser.add_argument("--audio-only", action="store_true", help="build the fixed-device sound client")
+    parser.add_argument(
+        "--panel-mic",
+        action=argparse.BooleanOptionalAction,
+        help="pin Quick Dictation on Xfce (default once per personal installation). Use --no-panel-mic to skip.",
+    )
     parser.add_argument("--app-only", action="store_true", help="refresh an existing installation")
     parser.add_argument(
         "--speech-only",
@@ -471,7 +478,7 @@ def main():
     if not args.prepare_only:
         if not (ENV / "bin/python").exists():
             parser.error("Run setup without --app-only first.")
-        launchers()
+        launchers(args.panel_mic)
         print("Open Codi Voice in the applications menu.")
 
 

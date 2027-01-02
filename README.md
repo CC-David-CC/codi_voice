@@ -10,7 +10,7 @@ Codi Voice is a touch-friendly Ubuntu app for English dictation, local questions
 
 ## Try it
 
-Open **Office → Codi Voice**. Opening the app leaves the microphone off.
+Open **Office → Codi Voice**. Opening the main app leaves the microphone off. To dictate directly into another app, [tap the panel microphone](#quick-dictation).
 
 For solo play or turns with friends, finish personal work and exit Codi Voice. Use the **Shared speaking session** desktop action or `~/.local/bin/codi-voice --shared`. Pick **Stories**, **Three words** or **Riddles**. Listen to a clue, think of an answer and reveal it without using the microphone. If everyone agrees, tap **Speak** for up to 30 seconds to see and hear your words. Shared clears them after a minute, on focus loss or on request. No take goes to the personal archive.
 
@@ -74,6 +74,26 @@ Tap **Speak** or type a question. The local answer appears as it is generated. C
 - **Remember my last 12 local Talk exchanges** is off by default. When enabled, new completed local questions and answers are saved as plain text in `~/.local/share/codi-voice/talk.json`. Codi uses up to four preceding local exchanges for context. Other assistants, Screen and unfinished answers stay out of this file. **Clear** in Talk removes the saved text and current conversation. Turning the option off removes saved text and leaves the visible session open. Audio has its own controls.
 
 ## Dictate and correct
+
+### Quick Dictation
+
+Use the microphone on the Xfce panel for a quick draft in another app. The same action is available in **Office → Quick Dictation**. On X11, focus the intended editor or prompt first.
+
+1. Tap the microphone once. Wait for **Listening**, then speak. You can lift your finger.
+2. Tap the microphone again or tap **Finish**. Codi transcribes locally. Check the destination shown at the top of the box and edit the text.
+3. Tap **Paste** to insert it, **Copy** to use the clipboard, or **Cancel** to close. Each new take starts with an empty draft. Personal recordings follow the Dictate retention setting even when canceled.
+
+![An editable Quick Dictation draft from synthetic speech](docs/quick-review.png)
+
+**In a supported local QCodex or Codex CLI**, Paste inserts a single line. Read the actual prompt, then tap the separate **Enter** button once to send it. **Ctrl+C** sends the terminal's interrupt shortcut. Its effect depends on what the client is doing. **Close** dismisses the buttons and leaves the terminal alone. The strip expires after three minutes or when Codi detects a different active window, session or foreground process.
+
+![Optional touch keys for a verified local CLI](docs/quick-keys.png)
+
+The strip requires a single identifiable foreground CLI in Xfce Terminal. Codi checks the terminal process, window ID, terminal device, foreground process group, input mode and known installed CLI location. Multiple tabs, ordinary shells, SSH sessions and unrecognized launchers get Paste without send controls. If the destination changes before paste, Codi keeps the draft for copying. X11 cannot guarantee where every application will route input. Always verify the active prompt.
+
+Quick Dictation does not open a chat, collect a screenshot or automatically send a message. The main Codi Voice window remains available for meetings, reading, screen assistance and chats. An active recording or other busy operation takes priority.
+
+### Full dictation
 
 ![Live recognition from a synthetic voice on a disposable desktop](docs/dictate.png)
 
@@ -273,6 +293,10 @@ Upgrading an existing 0.8 installation with the standard Python runtime? Run `py
 
 To refresh only the Python app, icon and desktop entry after a source change, run `python3 tools/setup.py --app-only`. Reopen Codi to load updated code. For changes to dependencies, run the full setup. Upgrades from 0.1 or 0.2 require the full setup for the speaker models and runtime. The `--artifacts DIR` option reads files listed in the manifest from a local directory. Ubuntu and Python packages are handled separately.
 
+### Panel microphone
+
+On a personal Xfce desktop, setup adds **Quick Dictation** to a running panel once. It may briefly reload the panel. The installer keeps the panel layout and remembers if you remove the button later. Use `python3 tools/setup.py --app-only --panel-mic` to add it again. Use `--no-panel-mic` to skip automatic placement and keep the panel as it is. When setup runs outside a graphical session, the application menu entry is still installed. Managed installations leave panel placement to the administrator.
+
 ### Optional English meeting recognition
 
 After setup, install [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) with the regular user account. Allow another 10 GiB free for conversion, including the checkpoint and caches. The finished Q8_0 model occupies about 668 MiB.
@@ -318,7 +342,8 @@ You can bind these commands in the desktop's keyboard settings.
 
 | Command | Result |
 | --- | --- |
-| `~/.local/bin/codi-voice --dictate` | Start or finish dictation |
+| `~/.local/bin/codi-voice --quick-dictate` | Start or finish a compact, editable draft for the current app |
+| `~/.local/bin/codi-voice --dictate` | Start or finish dictation in the full window |
 | `~/.local/bin/codi-voice --shared` | Open a separate local speaking session without the archive |
 | `~/.local/bin/codi-voice --talk` | Open Talk |
 | `~/.local/bin/codi-voice --screen` | Open Screen with no automatic capture |

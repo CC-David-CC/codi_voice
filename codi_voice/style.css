@@ -190,3 +190,9 @@ button#number-choice #number-tag {color:#e5ffcf; font-size:20px; background:#104
 button#number-choice #number-label {font-size:19px; color:#143c31;}
 .compact button#number-choice {min-height:42px; padding:3px 7px;}
 .compact button#number-choice #number-label {font-size:17px;}
+
+/* Compact dictation and the separate, non-focusing terminal keys */
+window.quick {border: 2px solid #527667; border-radius: 14px;}
+window.quick #draft, window.quick #draft text {font-size: 24px;}
+window.quick button {min-height: 48px; min-width: 88px;}
+window.quick progressbar trough, window.quick progressbar progress {min-height: 8px;}

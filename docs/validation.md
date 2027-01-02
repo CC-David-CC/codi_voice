@@ -23,6 +23,26 @@ CODI_SAMPLE_SCREEN="$out/test-window.png" CODI_TEST_CPU=1 \
 
 The desktop check starts a disposable X11 display, tests paste and focus changes, clicks a scratch button once, and checks that a stale screenshot blocks a second click. It also checks mode changes, tap-to-name, correction of one turn, archive playback controls, hands-free focus loss and assistant cancellation. Its chat fixture uses synthetic messages and mocked speech output. It tests switching accounts, preserving unsent drafts, read-only archives and send review. The optional long test renders a three-hour timeline with 3,600 active timestamps. Keep the generated PNG and JSON together for the audio and vision check.
 
+### Quick Dictation
+
+Run `/usr/bin/python3 tests/panel_smoke.py` on an Xfce installation with Xvfb, xauth and dbus-run-session. It creates a temporary home and desktop, installs the launchers without downloading models and verifies the panel order, tooltip setting, duplicate protection and remembered removal.
+
+With the installed speech tools, Xfce Terminal and the isolated audio software available, run
+
+```bash
+out=$(mktemp -d)
+for scale in 1 2
+do
+  GDK_SCALE=$scale G_DEBUG=fatal-criticals dbus-run-session -- bash tests/check-audio.sh --quick "$out/quick-$scale"
+done
+```
+
+This uses local synthetic speech and a disposable test document. It checks that Finish opens an editable review, a rapid extra Finish cannot paste, each new take is fresh, and canceling releases the microphone while preserving the configured audio retention. It also verifies that a lock or a changed destination stops a queued paste.
+
+The second half uses an inert test program in a private Xfce Terminal. It checks focus loss, a one-line paste with control characters removed, one explicit Enter even after two taps, and an explicit Ctrl+C. No account or live agent is required. The unit suite covers the panel installer, opt-out, window identity, ambiguous tabs, foreground processes and managed policy gates.
+
+### Pointer checks
+
 Use the dedicated pointer fixture for scale and overlap checks.
 
 ```bash

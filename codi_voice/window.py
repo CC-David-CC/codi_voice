@@ -497,6 +497,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def session_away(self, sleep):
         if self.closing:
             return
+        if quick := getattr(self.get_application(), "quick", None):
+            quick.cancel()
         self.chat.follows.pause()
         self.chat.quotation.clear()
         self.push.cancel()
@@ -1823,6 +1825,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         if self.closing:
             return not self.meetings.dirty
         self.closing = True
+        if quick := getattr(self.get_application(), "quick", None):
+            quick.cancel()
         self.pending_capture = False
         self.push.close()
         if self.input_check:

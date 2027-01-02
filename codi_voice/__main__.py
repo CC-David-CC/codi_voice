@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -137,8 +138,28 @@ def gui():
                 flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
             )
             self.window = None
+            self.quick = None
+            self.quick_guard = None
             self.starting = False
             self.guard = None
+
+        def finished_quick(self, window):
+            self.quick = self.quick_guard = None
+            if self.window and not self.window.closing and policy.fresh():
+                self.window.set_sensitive(True)
+                self.window.push.configure()
+
+        def start_quick(self, previous):
+            from .quick_view import Quick
+
+            quick = self.quick = Quick(self, previous)
+            quick.connect("destroy", self.finished_quick)
+            if self.window:
+                self.window.push.close()
+                self.window.set_sensitive(False)
+            else:
+                self.quick_guard = policy_view.Watch(quick)
+            quick.open()
 
         def watch(self):
             self.guard = policy_view.Watch(self.window)
@@ -152,8 +173,25 @@ def gui():
             if not policy.fresh(force=True):
                 if self.guard:
                     self.guard.present()
+                elif self.quick_guard:
+                    self.quick_guard.present()
                 invocation.printerr_literal(policy.CHANGED + "\n")
                 return 2
+            quick = "--quick-dictate" in args
+            if quick and (shared or not policy.allowed("microphone")):
+                return 2
+            if self.quick:
+                if "--stop" in args:
+                    self.quick.cancel()
+                    return 0
+                if self.quick.keys:
+                    self.quick.cancel()
+                else:
+                    if quick:
+                        self.quick.finish()
+                    elif self.quick.get_visible():
+                        self.quick.present()
+                    return 0
             if self.window is None:
                 if "--stop" in args:
                     return 0
@@ -178,6 +216,7 @@ def gui():
                     except OSError, RuntimeError:
                         storage_error()
                         return 1
+                self.starting = False
             if shared:
                 if "--stop" in args:
                     if self.window:
@@ -210,8 +249,11 @@ def gui():
             if policy.allowed("paste"):
                 try:
                     previous = desktop.active()
-                except RuntimeError, OSError:
+                except RuntimeError, OSError, subprocess.SubprocessError:
                     pass
+            if quick:
+                self.start_quick(previous)
+                return 0
             if not self.window:
                 self.window = VoiceWindow(self, previous)
                 self.watch()
@@ -258,6 +300,9 @@ def main():
         metavar="FILE",
         help="validate a candidate policy without installing it",
     )
+    group.add_argument(
+        "--quick-dictate", action="store_true", help="tap to record or finish a compact local draft"
+    )
     group.add_argument("--dictate", action="store_true", help="start or finish a dictation")
     group.add_argument("--screen", action="store_true", help="open Screen without taking a picture")
     group.add_argument("--notes", action="store_true", help="open Meeting without recording")
@@ -302,6 +347,7 @@ def main():
             opts.screen,
             opts.notes,
             opts.dictate,
+            opts.quick_dictate,
             opts.recordings,
             opts.talk,
             opts.probe_assistants,
@@ -313,7 +359,7 @@ def main():
     if (
         (opts.screen and not policy.allowed("screen"))
         or ((opts.chats or opts.probe_assistants) and not policy.current.providers)
-        or (opts.dictate and not policy.allowed("microphone"))
+        or ((opts.dictate or opts.quick_dictate) and not policy.allowed("microphone"))
     ):
         print("This action is unavailable in the current profile.", file=sys.stderr)
         return 2

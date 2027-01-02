@@ -11,11 +11,15 @@ StartupNotify=true
 StartupWMClass=CodiVoice
 Categories=Office;
 Keywords=Microphone;Speech;Transcribe;Dictate;Screen;Assistant;Meeting;QCodex;Codex;Recordings;
-Actions=Dictate;Chats;Screen;Notes;Recordings;Shared;
+Actions=Quick;Dictate;Chats;Screen;Notes;Recordings;Shared;
 
 [Desktop Action Shared]
 Name=Shared speaking session
 Exec="@COMMAND@" --shared
+
+[Desktop Action Quick]
+Name=Quick Dictation
+Exec="@COMMAND@" --quick-dictate
 
 [Desktop Action Dictate]
 Name=Dictate

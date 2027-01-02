@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Quick Dictation
+GenericName=Codi Voice microphone
+Comment=Tap to dictate, then tap again or use Finish to review your text
+Exec="@COMMAND@" --quick-dictate
+Icon=audio-input-microphone
+Terminal=false
+StartupNotify=false
+Categories=Office;
+Keywords=Voice;Speech;Microphone;Dictate;Paste;Codi;Codex;QCodex;
+X-Codi-Voice-Quick=true
