@@ -13,6 +13,8 @@ PAGE_LIMIT = 3
 LOADED_LIMIT = 180
 EVENT_LIMIT = 120
 MAX_FILES = 25
+FOLLOW_PAGE = 12
+FOLLOW_PAGES = 5
 
 
 def permitted(session):
@@ -183,15 +185,14 @@ class Head:
         )
 
 
-def turns(session, chat, limit=1):
-    current = belongs(session, chat)
-    meta = session.call("thread/read", {"threadId": current.id, "includeTurns": False})
-    current = chats.check_target(session, current, meta["thread"])
-    page = session.call(
-        "thread/turns/list",
-        dict(threadId=current.id, limit=limit, sortDirection="desc", itemsView="summary", deferImages=True),
-        20,
+def _turn_page(session, chat, limit, cursor):
+    permitted(session)
+    params = dict(
+        threadId=chat.id, limit=limit, sortDirection="desc", itemsView="summary", deferImages=True
     )
+    if cursor:
+        params["cursor"] = cursor
+    page = session.call("thread/turns/list", params, 20)
     rows = page["data"]
     if (
         not isinstance(rows, list)
@@ -206,7 +207,23 @@ def turns(session, chat, limit=1):
         or len({row["id"] for row in rows}) != len(rows)
     ):
         raise RuntimeError("The server returned an unexpected turn list.")
-    return current, rows
+    return rows, page.get("nextCursor")
+
+
+def turns(session, chat, limit=1, *, find=None):
+    current = belongs(session, chat)
+    meta = session.call("thread/read", {"threadId": current.id, "includeTurns": False})
+    current = chats.check_target(session, current, meta["thread"])
+    cursor = None
+    cursors = set()
+    for _ in range(FOLLOW_PAGES if find else 1):
+        rows, cursor = _turn_page(session, current, limit, cursor)
+        if not find or any(row["id"] == find for row in rows) or not cursor:
+            return current, rows
+        if not isinstance(cursor, str) or len(cursor) > 4096 or cursor in cursors:
+            raise RuntimeError("The server returned an unexpected turn cursor.")
+        cursors.add(cursor)
+    return current, []
 
 
 def head(session, chat):
@@ -251,13 +268,16 @@ def interrupt(session, shown):
 
 def completion(session, scheduled):
     """Read only the specific followed turn, even if someone later sends another."""
-    current, rows = turns(session, scheduled.chat, limit=12)
+    current, rows = turns(session, scheduled.chat, limit=FOLLOW_PAGE, find=scheduled.turn)
     for row in rows:
         if row.get("id") != scheduled.turn:
             continue
         state = row.get("status")
         if state == "inProgress":
             return None
+        # Reading may have taken several pages or crossed a reconnect.
+        # Do not announce a reply from a chat that has left the current account.
+        belongs(session, current)
         if state == "completed":
             for item in reversed(row.get("items", [])):
                 if item.get("type") == "agentMessage" and item.get("phase") != "commentary":

@@ -158,6 +158,7 @@ class Work:
             line(self.product + " on " + self.machine.name + "   ·   " + self.machine.scope.label, "title"),
             True,
         )
+        self.following = add(head, button("Following", self.manage, style="scope"))
         self.refresh = add(head, button("Refresh", self.reload, "view-refresh-symbolic", "plain"))
         query = add(body, row(6))
         self.entry = add(query, Gtk.Entry(), True)
@@ -287,6 +288,10 @@ class Work:
         followed = bool(current and self.pane.follows.has(current))
         self.follow.set_sensitive(bool(idle and current and (current.running or followed)))
         self.follow.set_label("Unfollow" if followed else "Read when done")
+        count = len(self.pane.follows.scoped())
+        self.following.set_visible(count > 0)
+        self.following.set_sensitive(idle)
+        self.following.set_label(f"Following · {count}")
         self.syncing = False
 
     def run(self, kind, status, worker, done, *, local=False):
@@ -540,6 +545,63 @@ class Work:
             lambda _: self.info("Finished reading."),
             local=True,
         )
+
+    def manage(self):
+        if self.busy or self.closed or not policy.allowed("agent_activity"):
+            return
+        follows = self.pane.follows
+        if not follows.scoped():
+            self.sync()
+            return
+        dlg, body, retry = dialog(self.dlg, "Following", "Check again", width=800, height=440)
+        dlg.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label("Close")
+        if self.owner.compact:
+            dlg.get_style_context().add_class("compact")
+        add(body, line(self.caption.get_text(), "title"))
+        add(
+            body,
+            label(
+                "Return to Chats to hear replies. Unfollow cancels the announcement and leaves the job running.",
+                "meta",
+                wrap=True,
+            ),
+        )
+        area = add(body, Gtk.ScrolledWindow(), True)
+        area.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        rows = column(6)
+        area.add(rows)
+        # A reconnect can change which chats are visible. Never use stale titles.
+        known = {c.key: c for c in self.board.entries} if self.board else {}
+
+        def remove(head, entry):
+            if follows.has(head):
+                follows.toggle(head)
+            rows.remove(entry)
+            self.sync()
+            if not follows.scoped():
+                dlg.response(Gtk.ResponseType.CANCEL)
+
+        for index, head in enumerate(follows.scoped(), 1):
+            entry = add(rows, row(8))
+            detail = add(entry, column(4), True)
+            match = known.get(head.chat.key)
+            checked = match and match.cwd == head.chat.cwd
+            name = activity.name(match) if checked else f"Job {index} · outside the verified list"
+            add(detail, line(name, "chat-title"))
+            state = "Retrying" if follows.key(head) in follows.failures else "Following"
+            add(detail, line(state + f"  ·  Turn …{head.turn[-8:]}" if checked else state))
+            off = add(entry, button("Unfollow", lambda h=head, e=entry: remove(h, e), style="plain"))
+            off.get_accessible().set_description("Unfollow " + name)
+
+        retry.set_sensitive(bool(follows.scoped()))
+        dlg.show_all()
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                follows.retry()
+                self.info("Close Work to check followed jobs in Chats.")
+        finally:
+            dlg.destroy()
+            self.sync()
 
     def track(self):
         if self.report and not self.busy:

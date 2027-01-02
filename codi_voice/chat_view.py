@@ -196,6 +196,7 @@ class ChatView(Gtk.Box):
         return "~" + path[len(home) :] if path.startswith(home + "/") or path == home else path
 
     def set_machine(self):
+        self.follows.pause()
         self._remember()
         self.cancel_watch()
         self.machine = self.machines.current
@@ -303,6 +304,7 @@ class ChatView(Gtk.Box):
         self.watch()
 
     def leave(self):
+        self.follows.pause()
         self.quotation.clear()
         self._remember()
         self.terminals.expand(False)
@@ -314,6 +316,7 @@ class ChatView(Gtk.Box):
         if product == self.product:
             self._select_switches()
             return
+        self.follows.pause()
         self._open(None)
         self.product = product
         self.archived = False
@@ -330,6 +333,7 @@ class ChatView(Gtk.Box):
         if self._switching or self.owner.busy:
             return
         if archived != self.archived:
+            self.follows.pause()
             self._open(None)
             self.archived = archived
             self.entries = []

@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -175,8 +174,51 @@ def check(w, output, pump, save):
             save(dialog.dlg, output / "Work.png")
             dialog.follow.clicked()
             assert pane.follows.has(dialog.report.head)
+            assert dialog.following.get_visible()
+            assert "1" in dialog.following.get_label()
             dialog.follow.clicked()
-            assert not pane.follows.pending
+            assert not pane.follows.pending and not dialog.following.get_visible()
+            dialog.follow.clicked()
+            current = dialog.report.head
+            pane.follows.failures[pane.follows.key(current)] = 2
+
+            def descend(root):
+                yield root
+                if isinstance(root, Gtk.Container):
+                    for child in root.get_children():
+                        yield from descend(child)
+
+            removed = []
+
+            def unfollow():
+                dlg = next(
+                    (
+                        d
+                        for d in Gtk.Window.list_toplevels()
+                        if d.get_visible() and d.get_title() == "Following"
+                    ),
+                    None,
+                )
+                if dlg is None:
+                    return True
+                try:
+                    labels = [d.get_text() for d in descend(dlg) if isinstance(d, Gtk.Label)]
+                    assert any("Retrying" in t for t in labels) and any("Astra" in t for t in labels)
+                    assert dlg.get_size().height < Gdk.get_default_root_window().get_height()
+                    save(dlg, output / "Work-following.png")
+                    next(
+                        d for d in descend(dlg) if isinstance(d, Gtk.Button) and d.get_label() == "Unfollow"
+                    ).clicked()
+                    removed.append(True)
+                finally:
+                    dlg.response(Gtk.ResponseType.CANCEL)
+                return False
+
+            GLib.timeout_add(240, unfollow)
+            dialog.following.clicked()
+            pump(0.16)
+            assert removed and not pane.follows.pending and not pane.follows.failures
+            assert not dialog.following.get_visible()
             with patch.object(work_view, "confirm", return_value=False):
                 dialog.interrupt.clicked()
                 assert not dialog.action
@@ -256,11 +298,48 @@ def check(w, output, pump, save):
         assert not any(m in ("turn/start", "turn/steer") for m, _ in server.calls)
         head = activity.head(server, pane.view.chat)
         pane.follows.toggle(head)
-        token = threading.Event()
-        pane.follows.worker = token
-        pane.follows.apply(token, [(head, "A focused job result.", False)])
-        wait()
-        assert "focused job result" in answers[-1] and not pane.follows.pending
+
+        def check_now():
+            if pane.follows.timer:
+                GLib.source_remove(pane.follows.timer)
+            pane.follows.tick()
+            end = time.monotonic() + 4
+            while pane.follows.worker:
+                assert time.monotonic() < end
+                pump(0.04)
+            wait()
+
+        pane.cancel_watch()
+        calls_before = len(server.calls)
+        count_before = len(answers)
+        with patch.object(bridge, "connect", side_effect=ConnectionError("temporary disconnect")):
+            for _ in range(5):
+                pane.follows.retry()
+                check_now()
+                assert pane.follows.has(head) and pane.follows.retry_at
+        assert len(answers) == count_before
+        # A new turn started during the outage. Only the original may be read.
+        server.current = "newer"
+        original = server.call
+
+        def recovered(method, *args):
+            result = original(method, *args)
+            if method == "thread/turns/list":
+                result["data"][1].update(id=head.turn)
+            return result
+
+        with patch.object(server, "call", side_effect=recovered):
+            pane.follows.retry()
+            check_now()
+        assert (
+            len(answers) == count_before + 1
+            and "Previously completed." in answers[-1]
+            and not pane.follows.pending
+        )
+        assert not any(m.startswith("turn/") for m, _ in server.calls[calls_before:])
+        print(
+            "Work reconnect recovered one earlier reply after five missed checks without replaying a request"
+        )
         assert pane.follows.knows(head.chat, head.turn)
         pane.new()
         assert read(pane.draft) == "keep this unsent draft"

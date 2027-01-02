@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import time
+from unittest.mock import patch
 
 from codi_voice import activity, chats, paths
 from codi_voice.bridge import connect
@@ -60,6 +61,7 @@ def saved(product, requests):
         assert chats.list_chats(s, cwd=str(root)).chats[0].id == receipt.chat.id
         print("Verified", product, "all projects with explicit additional root and single project filter")
         assert first.messages[0].text == initial and first.answer == "Test response from a local fixture."
+        first_head = activity.head(s, first.chat)
         s.call("thread/name/set", {"threadId": receipt.chat.id, "name": "Aurora local demo"})
         assert chats.list_chats(s, search="Aurora").chats[0].id == receipt.chat.id
         assert not chats.list_chats(s, search="nonexistent chat title").chats
@@ -74,6 +76,9 @@ def saved(product, requests):
         assert len(last.messages) == 2 and last.cursor
         earlier = chats.history(s, view.chat, limit=1, cursor=last.cursor)
         assert last.prepend(earlier).messages == view.messages
+        with patch.object(activity, "FOLLOW_PAGE", 1):
+            assert activity.completion(s, first_head) == first.answer
+        print("Verified", product, "specific earlier reply after disconnect and pagination")
         try:
             chats.submit(s, first, "A stale message must never arrive.")
         except RuntimeError as exc:

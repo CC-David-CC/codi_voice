@@ -485,6 +485,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def session_away(self, sleep):
         if self.closing:
             return
+        self.chat.follows.pause()
         self.chat.quotation.clear()
         self.push.cancel()
         if self.input_check:
@@ -507,6 +508,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
 
     def focus_changed(self, *_):
         if not self.is_active():
+            self.chat.follows.pause()
             self.push.blur()
         if self.mode == "Talk" and self.hands.get_active() and not self.is_active():
             self.hands.set_active(False)

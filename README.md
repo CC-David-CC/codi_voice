@@ -350,7 +350,11 @@ In **Chats**, choose the computer, project scope and account, then tap **Work**.
 
 **GPU** uses worker names, roles and explicit chat titles such as “GPU worker” or “4090 worker”. Give a chat a recognizable title in its client if needed. This filter reports chat state only. It cannot detect hardware availability, utilization or unlabelled machines. “Waiting” means the server is asking for a response. An idle chat has no such request.
 
-Work checks up to 90 recent conversations and 180 additional loaded or selected IDs, excluding archives. It labels a partial list. It checks the newest 12 turns for a followed result. Closing Codi clears these reminders. Spoken results can be heard by anyone nearby.
+Work checks up to 90 recent conversations and 180 additional loaded or selected IDs, excluding archives. It labels a partial list.
+
+**Read when done** follows one specific turn. It can check the last 60 turns, in pages of 12, to find that reply after a disconnect. Codi rechecks its account and project before reading. A temporary outage slows checks to once per minute. It only retries reads. Return to the same computer, account and project with Chats visible, focused and unlocked to resume checks. **Work → Following** lists the announcements for that scope. Use **Check again** to skip the delay or **Unfollow** to cancel one without stopping the job. A missing chat is shown without its old title. If a turn has left the last 60, open its history to read it manually.
+
+You can follow up to ten turns. Closing Codi clears these reminders. Spoken results can be heard by anyone nearby. If playback stops or your headset disconnects, check the transcript before using **Read aloud**.
 
 **Stop task** requires a separate confirmation, even after a voice request. Check the computer, provider, project and turn. Codi checks again before requesting an interruption. It never retries automatically. If the connection drops, refresh before doing anything else. Stopping does not undo edits, roll back external actions or guarantee that subprocesses have stopped.
 
