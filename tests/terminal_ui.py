@@ -15,12 +15,13 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte
 
-from codi_voice import paths, policy, policy_view
+from codi_voice import paths, policy, policy_view, research
 from codi_voice.ui_parts import read, setup_styles
 from codi_voice.window import VoiceWindow
 from tests.access_ui import send_keys
 from tests.desktop_check import pump, save_window
 from tests.interaction_ui import drag
+from tests.test_backup import populate
 
 
 @cache
@@ -162,6 +163,38 @@ def exercise(product, home, requests):
             product,
             "review, insert without submit, send, reply, expand and switch within one thread",
         )
+        # Select real saved evidence while attached. Only a second review may
+        # paste it. Neither review sends a turn, including in the expanded view.
+        main, original = populate(w.meetings.store)
+        hit = next(
+            x for x in research.search(w.meetings.store, "cameras").hits if x.project == main and not x.mark
+        )
+        before = len(requests)
+        assert "cameras" not in term_text()
+
+        def allow_quote():
+            for d in Gtk.Window.list_toplevels():
+                if isinstance(d, Gtk.Dialog) and d.get_title() == "Review quotation":
+                    d.response(Gtk.ResponseType.OK)
+                    return False
+            return True
+
+        p.quotation.hold(hit)
+        assert p.passage.get_sensitive()
+        GLib.timeout_add(230, allow_quote)
+        p.passage.clicked()
+        pump(0.23)
+        assert p.compose.get_mapped() and "cameras" in read(p.draft)
+        assert "cameras" not in term_text() and len(requests) == before
+        assert w.get_size().height < Gdk.get_default_root_window().get_height()
+        save_window(w, output / (product + "-quote.png"))
+        GLib.timeout_add(200, response)
+        p.primary.clicked()
+        pump(0.45)
+        assert "cameras" in term_text() and "David" not in term_text() and not read(p.draft)
+        assert len(requests) == before and w.meetings.store.read(main) == original
+        print("Verified", product, "reviewed quotation stays local through terminal insertion")
+
         from tests import review_ui
 
         review_ui.run(w, output, wait, response)

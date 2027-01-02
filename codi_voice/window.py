@@ -485,6 +485,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
     def session_away(self, sleep):
         if self.closing:
             return
+        self.chat.quotation.clear()
         self.push.cancel()
         if self.input_check:
             self.input_check.cancel()

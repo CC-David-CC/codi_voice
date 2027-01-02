@@ -141,6 +141,18 @@ For recordings you plan to keep, check **Settings → Recordings** and any fixed
 
 Both projects share the original WAVs, bookmarks and audio retention date. Each keeps its own words, speaker labels, notes and corrections. Changing a bookmark name affects both. Removing a project leaves the recording available. Deleting or expiring the recording stops playback in **every** linked project. Back up each project you want to preserve.
 
+### Use one passage in Chats
+
+In **Find passage**, listen to a result and tap **Use in Chats…**. Choose the computer, account and conversation, then tap **Use quote…**. If you already have a chat open, tap **Passage…** in its action row and search there. With a new chat, check the selected project folders.
+
+Review the destination and edit the quotation before tapping **Add to draft**. A bookmark can offer nearby speech, or its name if there are no words yet. Check the source audio. Names, personal details and instructions can occur in the quoted words. Remove anything you wouldn't share. No recording, file path, speaker field, project notes or other lines are attached.
+
+![An unsent meeting excerpt below a local QCodex terminal on a compact screen](docs/quotation-chat.png)
+
+The text joins your existing local draft in that conversation. Dictate or type what you want the agent to do with it. In **Transcript**, use **Review & send**. In **Terminal**, use **Insert text**, check the native prompt and press **Enter** separately. Inserting already exposes that text to the terminal client. Once sent it can become part of a saved chat on another machine or with a provider. Deleting a meeting cannot recall that copy.
+
+The pending choice clears on review, on leaving Chats, on session lock or after five minutes. Canceling quotation review leaves the original draft unchanged. Text already added follows the regular chat draft rules. Shared sessions have no archive or Chats. A managed installation also needs explicit permission to use the quotation feature.
+
 ### Return to a meeting
 
 Codi reopens the last meeting when you return to **Meeting**. **New** starts a separate project. Recording again, opening a WAV or transcribing an earlier take adds it to the current project. Each timed line keeps a separate link to its original recording, even when timestamps repeat. Codi never enrolls a voice or learns names across meetings.

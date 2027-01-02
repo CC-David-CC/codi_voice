@@ -6,7 +6,18 @@ import threading
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import bridge, chats, desktop, policy, review_view, reviews, server_view, servers, work_view
+from . import (
+    bridge,
+    chats,
+    desktop,
+    policy,
+    quotation_view,
+    review_view,
+    reviews,
+    server_view,
+    servers,
+    work_view,
+)
 from .follow import Follows
 from .terminal_view import TerminalBook, background
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row, style_button
@@ -129,6 +140,7 @@ class ChatView(Gtk.Box):
         self.notice = add(sheet, single(style="chat-status", end=True))
         self.compose, self.draft, self.placeholder = editor("Dictate or type a message…")
         self.draft.get_accessible().set_name("Chat draft")
+        self.draft.position_after_layout = True
         self.compose.set_size_request(-1, 80 if self.owner.compact else 117)
         self.draft.get_buffer().connect("changed", lambda *_: self.sync())
         add(sheet, self.compose)
@@ -144,6 +156,12 @@ class ChatView(Gtk.Box):
             self.actions,
             icon_button("edit-copy-symbolic", "Copy selection or latest reply", self.copy_reply),
         )
+        self.quotation = quotation_view.Insert(self)
+        self.passage = add(
+            self.actions, button("Passage…", self.quotation.open, "insert-text-symbolic", "plain")
+        )
+        self.passage.get_accessible().set_description("Review a meeting passage for this chat draft")
+        self.passage.set_no_show_all(True)
         self.level = add(self.actions, Gtk.ProgressBar(), True)
         self.level.get_accessible().set_name("Chat microphone level")
         self.level.set_no_show_all(True)
@@ -239,6 +257,7 @@ class ChatView(Gtk.Box):
         review_view.respond(self)
 
     def close(self):
+        self.quotation.clear()
         self.cancel_watch()
         self.follows.close()
         self.inbox.close()
@@ -284,6 +303,7 @@ class ChatView(Gtk.Box):
         self.watch()
 
     def leave(self):
+        self.quotation.clear()
         self._remember()
         self.terminals.expand(False)
         self.cancel_watch()
@@ -382,7 +402,11 @@ class ChatView(Gtk.Box):
             self.entries.extend(c for c in page.chats if c.id not in ids)
             self.cursor = page.cursor
             self._rows()
-            self.owner.info("Choose a saved chat or start a new one.")
+            self.owner.info(
+                "Choose a chat, then tap Use quote to review the passage."
+                if self.quotation.held
+                else "Choose a saved chat or start a new one."
+            )
             if not more:
                 self.scroll.get_vadjustment().set_value(0)
 
@@ -570,7 +594,10 @@ class ChatView(Gtk.Box):
             and (self.view.chat.child or (not self.terminals.enabled and self.view.chat.direct is False))
         )
         blocked = blocked or not policy.allowed("agent_tasks")
-        self.compose.set_visible(not blocked and not self.terminals.enabled)
+        # The terminal controls the visibility of a nonempty draft. Hiding and
+        # remapping it on every keystroke cancels an active GTK scroll.
+        if not self.terminals.enabled or blocked:
+            self.compose.set_visible(not blocked)
         self.mic.set_visible(not blocked and policy.allowed("microphone"))
         self.primary.set_visible(not blocked and not self.terminals.enabled)
         self.mic.set_sensitive(ready or owner.recording)
@@ -599,6 +626,7 @@ class ChatView(Gtk.Box):
             and not (self.waiting and not self.view.active)
         )
         self.terminals.sync()
+        self.quotation.sync()
         shown = self.request()
         native_prompt = bool(not self.terminals.enabled and self.native_prompt())
         self.answer.set_visible(bool(shown or native_prompt))

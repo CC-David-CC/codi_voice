@@ -29,6 +29,7 @@ CAPABILITIES = frozenset(
         "agent_interrupt",
         "agent_reviews",
         "share_image",
+        "share_passage",
     }
 )
 PERIODS = (0, 1, 7, 30, 90, 365)
@@ -139,6 +140,8 @@ def parse(raw):
         raise Invalid("Project backups require file access.")
     if "screen" not in allow and allow & {"control", "share_image"}:
         raise Invalid("Click control and image sharing require screen permission.")
+    if "share_passage" in allow and "agent_tasks" not in allow:
+        raise Invalid("Sharing a meeting passage requires agent_tasks.")
     if "agent_tasks" not in allow and allow & {"terminal", "share_image"}:
         raise Invalid("Terminal and image sharing require agent_tasks.")
     if allow & {"agent_interrupt", "agent_reviews"} and not {"agent_tasks", "agent_activity"} <= allow:

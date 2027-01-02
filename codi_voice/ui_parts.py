@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 ICON = Path(__file__).resolve().parents[1] / "codi-voice.svg"
 if not ICON.is_file():
@@ -143,7 +143,21 @@ def put(widget, text, *, end=False):
     buf.set_text(text)
     pos = buf.get_end_iter() if end else buf.get_start_iter()
     buf.place_cursor(pos)
-    widget.scroll_to_mark(buf.get_insert(), 0, True, 0, 1 if end else 0)
+    if getattr(widget, "position_after_layout", False):
+        # A GTK scroll-to-mark animation can outlive the editor while switching
+        # clients. Position the new document once, after layout, without animation.
+        ticket = object()
+        widget.pending_position = ticket
+
+        def position():
+            if widget.pending_position is ticket and widget.get_mapped():
+                adj = widget.get_vadjustment()
+                adj.set_value(adj.get_upper() if end else adj.get_lower())
+            return False
+
+        GLib.idle_add(position, priority=GLib.PRIORITY_LOW)
+    else:
+        widget.scroll_to_mark(buf.get_insert(), 0, True, 0, 1 if end else 0)
 
 
 class MicrophoneKey:

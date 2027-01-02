@@ -8,7 +8,17 @@ from pathlib import Path
 
 from gi.repository import Gtk, Pango
 
-from . import audio, bookmark_view, engine, policy, presence, project_lists, reprocess_view, research
+from . import (
+    audio,
+    bookmark_view,
+    engine,
+    policy,
+    presence,
+    project_lists,
+    quotation,
+    reprocess_view,
+    research,
+)
 from .ui_parts import add, button, column, dialog, editor, label, pad, put, read, row
 
 
@@ -42,7 +52,10 @@ def entry(box, name, detail, hit):
 
 
 class Browser:
-    def __init__(self, w, initial):
+    def __init__(self, w, initial, *, picking=False):
+        self.picking = picking
+        self.to_chat = False
+        self.guard = presence.Guard()
         self.w = w
         self.store = w.meetings.store
         self.device = w.options["output"]
@@ -54,7 +67,10 @@ class Browser:
             self.dlg.get_style_context().add_class("compact")
             body.set_spacing(10)
             body.set_border_width(16)
-        self.again = self.dlg.add_button("New transcript…", 101)
+        self.again = self.dlg.add_button("New transcript…", 101) if not picking else None
+        self.to_draft = (
+            self.dlg.add_button("Use in Chats…", 102) if not picking and quotation.allowed() else None
+        )
         self.lookup = project_lists.Latest(self.dlg)
         self.player = project_lists.Latest(self.dlg)
         top = add(body, row())
@@ -175,12 +191,19 @@ class Browser:
     def selected(self, _, selection):
         self.stop()
         item = self.hit = selection.key if selection and selection.get_parent() == self.listing else None
-        self.ok.set_sensitive(bool(item))
-        self.again.set_sensitive(
-            bool(item and item.link and item.link.get("take") and item.link.get("file"))
-        )
-        self.ok.set_label("Open passage" if item and item.offset is not None else "Open project")
-        self.edit.set_visible(bool(item and item.mark and item.mark.take))
+        ready = bool(quotation.allowed() and quotation.excerpt(item))
+        if self.picking:
+            self.ok.set_label("Review quotation…")
+            self.ok.set_sensitive(ready)
+        else:
+            if self.to_draft:
+                self.to_draft.set_sensitive(ready)
+            self.ok.set_sensitive(bool(item))
+            self.again.set_sensitive(
+                bool(item and item.link and item.link.get("take") and item.link.get("file"))
+            )
+            self.ok.set_label("Open passage" if item and item.offset is not None else "Open project")
+        self.edit.set_visible(bool(not self.picking and item and item.mark and item.mark.take))
         self.here.set_sensitive(bool(item and item.link))
         self.context.set_sensitive(bool(item and item.link))
         self.heading.set_text(item.title if item else "Original audio")
@@ -263,8 +286,16 @@ class Browser:
             while not self.w.closing and policy.fresh():
                 response = self.dlg.run()
                 if response == Gtk.ResponseType.OK:
+                    return self.hit if self.ok.is_sensitive() and not self.guard.expired() else None
+                if (
+                    response == 102
+                    and self.to_draft
+                    and self.to_draft.is_sensitive()
+                    and not self.guard.expired()
+                ):
+                    self.to_chat = True
                     return self.hit
-                if response != 101 or not self.hit:
+                if response != 101 or self.picking or not self.hit or self.guard.expired():
                     return None
                 self.stop()
                 item = self.hit
@@ -313,6 +344,9 @@ def find(w, initial=""):
         reprocess_view.start(w, browser.queued)
         return
     if not item or w.closing or not policy.fresh():
+        return
+    if browser.to_chat:
+        w.chat.quotation.hold(item)
         return
     if not state.load(item.project):
         return

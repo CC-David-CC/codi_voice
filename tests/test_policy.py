@@ -120,6 +120,7 @@ class PolicyTests(unittest.TestCase):
             make(providers=["Codex"], ssh_hosts=["--bad"]),
             make(ssh_hosts=["test"]),
             make(allow=["terminal"]),
+            make(allow=["share_passage"], providers=["Codex"]),
             make(allow=["share_image", "agent_tasks"], providers=["Codex"]),
             make(allow=["control"]),
             make(allow=["hands_free"]),
