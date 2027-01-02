@@ -229,9 +229,9 @@ def check(app, output, pump, activate, save):
             until(lambda: len(clips.get_children()) == 48)
             pump(0.08)
             page_next(tracks)
-            assert len(clips.get_children()) == 26 and clips.get_children()[0].key[1] == 48
+            assert len(clips.get_children()) == 26 and clips.get_children()[0].key[0]["bookmark"] == 48
             link, at, seconds = clips.get_children()[0].key
-            assert link["path"] == original["links"][120]["path"] and seconds == 20
+            assert link["path"] == original["links"][120]["path"] and at == 42 and seconds == 24
             with patch.object(audio, "play") as played:
                 bad = dict(link, file=[0, 0, 0])
                 meeting_view.finish_library(w, state, ["play", bad, at, seconds])

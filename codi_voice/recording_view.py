@@ -9,7 +9,7 @@ import wave
 
 from gi.repository import Gio, GLib, Gtk, Pango
 
-from . import archive, audio, engine, paths, policy
+from . import archive, audio, bookmark_names, engine, paths, policy
 from .ui_parts import add, button, column, confirm, dialog, label, pad, row, style_button
 
 
@@ -69,8 +69,18 @@ class Player(Gtk.Box):
             self.marks.set_visible(False)
             self.marks.set_popup(None)
             menu = Gtk.Menu()
-            for number, at in archive.cues(self.session.directory, name):
-                jump = Gtk.MenuItem(label=f"{number}    {audio.stamp(at)}")
+            try:
+                marks, _ = bookmark_names.read(self.session.directory)
+            except OSError, ValueError, RecursionError:
+                marks = []
+            for mark in marks:
+                at = mark.when(name)
+                if at is None:
+                    continue
+                suffix = "    " + mark.label if mark.label else ""
+                jump = Gtk.MenuItem(label=f"{mark.number}    {audio.stamp(at)}{suffix}")
+                jump.get_child().set_max_width_chars(45)
+                jump.get_child().set_ellipsize(Pango.EllipsizeMode.END)
                 jump.connect("activate", lambda _, at=at: self.slider.set_value(at))
                 menu.append(jump)
             if menu.get_children():
@@ -120,6 +130,7 @@ class Player(Gtk.Box):
         if self.slider.get_value() >= self.duration - 0.05:
             self.display(0)
         path = self.path
+        identity = self.session.identities[path.stem]
         offset = self.slider.get_value()
         token = self.token = threading.Event()
         style_button(self.play, "Pause", "media-playback-pause-symbolic")
@@ -137,7 +148,16 @@ class Player(Gtk.Box):
 
         def run():
             try:
-                audio.play(path, offset, token, lambda t: GLib.idle_add(event, t), device=self.device)
+                if not identity:
+                    raise ValueError("Reopen the recording to check its identity.")
+                audio.play(
+                    path,
+                    offset,
+                    token,
+                    lambda t: GLib.idle_add(event, t),
+                    device=self.device,
+                    expected=identity,
+                )
             except engine.Cancelled:
                 return
             except (RuntimeError, ValueError, OSError) as exc:
@@ -318,6 +338,7 @@ def recordings(owner):
             item = Gtk.ListBoxRow()
             item.directory = directory
             item.lengths = lengths
+            item.identities = {name: archive.fingerprint(path) for name, path in report.tracks.items()}
             box = pad(row(), 13)
             item.add(box)
             meta = add(box, column(5), True)
@@ -362,6 +383,7 @@ def recordings(owner):
         if dlg.run() != Gtk.ResponseType.OK or not owner.meetings.store:
             return False
         directory = selected()
+        expected = listing.get_selected_row().identities if directory else {}
     finally:
         player.stop()
         dlg.destroy()
@@ -369,8 +391,12 @@ def recordings(owner):
         tracks = audio.recording_report(directory).tracks if directory else {}
     except OSError:
         tracks = {}
-    if not tracks:
-        owner.info("The recording moved or was removed. Open Recordings again.")
+    if (
+        not tracks
+        or not all(expected.values())
+        or expected != {name: archive.fingerprint(path) for name, path in tracks.items()}
+    ):
+        owner.info("The recording changed or was removed. Open Recordings again.")
         return False
     owner.choose("Meeting")
     owner.transcribe_tracks(tracks)

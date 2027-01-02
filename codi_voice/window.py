@@ -13,6 +13,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from . import (
     audio,
+    bookmark_view,
     bridge,
     desktop,
     dictation,
@@ -243,11 +244,17 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.subtext.set_justify(Gtk.Justification.CENTER)
         self.record_controls = add(panel, row(8))
         self.pause_button = add(
-            self.record_controls, button("Pause", self.pause_capture, "media-playback-pause-symbolic"), True
+            self.record_controls, button("Pause", self.pause_capture, style="key"), True
         )
         self.bookmark_button = add(
-            self.record_controls, button("Bookmark", self.bookmark, "bookmark-new-symbolic"), True
+            self.record_controls, button("Bookmark", self.bookmark, "bookmark-new-symbolic", "key"), True
         )
+        self.name_mark = add(
+            self.record_controls,
+            button("", lambda: bookmark_view.last(self), "document-edit-symbolic", "icon-only"),
+        )
+        self.name_mark.get_accessible().set_name("Name latest bookmark")
+        self.name_mark.set_sensitive(False)
         self.capture_button = add(
             panel, button("Choose window", self.capture_window, "camera-photo-symbolic")
         )
@@ -955,11 +962,11 @@ class VoiceWindow(Gtk.ApplicationWindow):
         state = self.capture_state
         if state.paused.is_set():
             state.paused.clear()
-            style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
+            style_button(self.pause_button, "Pause", None)
             self.info("Recording resumed.")
         else:
             state.paused.set()
-            style_button(self.pause_button, "Resume", "media-playback-start-symbolic")
+            style_button(self.pause_button, "Resume", None)
             self.info("Paused. Incoming audio is discarded until you resume.")
 
     def bookmark(self):
@@ -967,7 +974,10 @@ class VoiceWindow(Gtk.ApplicationWindow):
             try:
                 at = self.capture_state.bookmark()
                 if at is not None:
-                    self.info(f"Saved bookmark {len(self.capture_state.bookmarks)} at {audio.stamp(at)}.")
+                    self.name_mark.set_sensitive(True)
+                    self.info(
+                        f"Bookmark {len(self.capture_state.bookmarks)} saved at {audio.stamp(at)}. Tap the pencil to name it."
+                    )
             except OSError:
                 self.info("Could not save a bookmark. Recording continues.")
 
@@ -1026,7 +1036,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
         self.finish = threading.Event()
         self.capture_state = state = audio.Controls()
         state.guard = presence.Guard(meeting=meeting)
-        style_button(self.pause_button, "Pause", "media-playback-pause-symbolic")
+        style_button(self.pause_button, "Pause", None)
+        self.name_mark.set_sensitive(False)
         self.record_controls.set_sensitive(False)
         self.recording = True
         self.finder.close()

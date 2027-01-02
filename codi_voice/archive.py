@@ -22,6 +22,7 @@ FILES = {
     "Computer.wav",
     "Recording.wav",
     "bookmarks.json",
+    "bookmark-labels.json",
     "recording.json",
     ".capturing",
 }
@@ -103,6 +104,24 @@ def initialize(folder, mode, days=0):
     return info
 
 
+def fingerprint(path):
+    try:
+        stat = Path(path).stat(follow_symlinks=False)
+        return [stat.st_ino, stat.st_size, stat.st_mtime_ns]
+    except OSError:
+        return None
+
+
+def originals(folder):
+    """Identify a finished file even when no transcript exists yet."""
+    result = {}
+    for source in ("Microphone", "Computer", "Recording"):
+        value = fingerprint(folder / (source + ".wav"))
+        if value:
+            result[source] = value
+    return result
+
+
 @contextmanager
 def capturing(folder, sources=()):
     """Only a capture we started and marked can be automatically repaired."""
@@ -127,7 +146,7 @@ def capturing(folder, sources=()):
             raise
         finally:
             if status is not None:
-                info.update(status=status, finished=time.time())
+                info.update(status=status, finished=time.time(), originals=originals(folder))
                 write(folder, info)
                 marker.unlink(missing_ok=True)
                 paths.sync_directory(folder)
@@ -168,7 +187,11 @@ def recover(folder):
         except BlockingIOError:
             return False
         results = [repair_wav(folder / f) for f in ("Microphone.wav", "Computer.wav")]
-        info.update(status="recovered" if any(results) else "interrupted", finished=time.time())
+        info.update(
+            status="recovered" if any(results) else "interrupted",
+            finished=time.time(),
+            originals=originals(folder),
+        )
         write(folder, info)
         marker.unlink(missing_ok=True)
         paths.sync_directory(folder)
@@ -230,6 +253,20 @@ def checked_files(folder):
         ):
             raise ValueError("This folder is in use or contains other files. Open it to review.")
         files[f.name] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    info = metadata(folder)
+    if "originals" in info and info["originals"] != originals(folder):
+        raise ValueError("The original audio changed. Open the folder to review it.")
+    if "bookmark-labels.json" in files:
+        from . import bookmark_names
+
+        try:
+            bookmark_names.decode(
+                read_metadata(folder / bookmark_names.FILE, bookmark_names.LIMIT),
+                info.get("id"),
+                bookmark_names.values(folder),
+            )
+        except RecursionError, ValueError, OSError:
+            raise ValueError("Check this recording’s bookmark names before removing it.") from None
     return files
 
 

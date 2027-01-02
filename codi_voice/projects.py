@@ -49,7 +49,7 @@ def import_audio(source, days, stop):
                 pass
             temp.replace(folder / "Recording.wav")
             info = archive.metadata(folder)
-            info.update(status="imported", finished=time.time())
+            info.update(status="imported", finished=time.time(), originals=archive.originals(folder))
             archive.write(folder, info)
             return audio.recording_tracks(folder)
         finally:
@@ -148,12 +148,7 @@ def blank():
     return {"text": "", "links": [], "notes": "", "evidence": [], "memo": ""}
 
 
-def fingerprint(path):
-    try:
-        stat = Path(path).stat()
-        return [stat.st_ino, stat.st_size, stat.st_mtime_ns]
-    except OSError:
-        return None
+fingerprint = archive.fingerprint
 
 
 def link_text(text, tracks):

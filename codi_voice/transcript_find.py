@@ -32,6 +32,7 @@ class TranscriptFind(Gtk.Box):
         self.next = add(self, button("Next", lambda: self.move(1), "go-down-symbolic"))
         add(self, button("Done", self.close, style="plain"))
         self.pending = None
+        self.revealed = False
         self.matches = []
         self.index = 0
         self.entry.connect("changed", self.schedule)
@@ -63,7 +64,43 @@ class TranscriptFind(Gtk.Box):
         if self.active() and not self.unclear.get_active():
             self.entry.grab_focus()
 
+    def reveal(self, start, end):
+        """Show a research result without owning the X11 text selection."""
+        self.close()
+        self.buf.remove_tag(self.tag, *self.buf.get_bounds())
+        pos = self.buf.get_iter_at_offset(start)
+        self.buf.apply_tag(self.tag, pos, self.buf.get_iter_at_offset(end))
+        self.buf.place_cursor(pos)
+        self.buf.move_mark(self.mark, pos)
+        self.revealed = True
+        self.view.grab_focus()
+        # GTK estimates line heights until the new transcript has been laid out.
+        # Recenter after wrapping and speaker tags settle. Never select text.
+        self.view.scroll_to_mark(self.mark, 0.04, True, 0, 0.45)
+        remaining = 8
+
+        def center():
+            nonlocal remaining
+            cursor = self.buf.get_iter_at_mark(self.buf.get_insert())
+            if not self.revealed or not self.view.get_mapped() or cursor.get_offset() != start:
+                return False
+            area = self.view.get_visible_rect()
+            location = self.view.get_iter_location(cursor)
+            target = location.y - (area.height - location.height) * 0.45
+            adj = self.view.get_vadjustment()
+            target = min(max(0, target), max(0, adj.get_upper() - adj.get_page_size()))
+            if remaining < 8 and abs(adj.get_value() - target) < 2:
+                return False
+            adj.set_value(target)
+            remaining -= 1
+            return remaining > 0
+
+        GLib.timeout_add(52, center)
+
     def schedule(self, *_):
+        if self.revealed:
+            self.revealed = False
+            self.buf.remove_tag(self.tag, *self.buf.get_bounds())
         if self.active():
             if self.pending:
                 GLib.source_remove(self.pending)

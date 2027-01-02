@@ -306,3 +306,7 @@ The Ally also ran `--capture --seconds 5420 --mic-only --fixture seven.wav --tra
 ## Selective text export
 
 Run `CODI_TEST_EXPORT=1 GTK_USE_PORTAL=0 bash tests/check-gui.sh "$out/export"` with a disposable display. Choose a single action, switch to speaker numbers and edit the preview. Declining to rebuild it, canceling file selection and trying an existing filename must all leave the edited copy available. The new file must exactly match the preview. Check the original project, previous file and managed denial separately. The policy-change case also revokes permission while the native chooser is open. The storage test checks report export and refuses an existing report name.
+
+## Research archive
+
+Run `CODI_TEST_RESEARCH=1 bash tests/check-gui.sh "$out/research"`. A simulated lecture has 6,369 lines and a recording date set four weeks in the past. A second project has two tracks, different bookmark times and failed transcription. The test restarts the window, names the bookmark, checks both track offsets, stops playback on a selection change, finds “neural networks” and opens the highlighted line. The desktop test substitutes an audio sink to assert the exact source and time. The separate virtual audio test opens both real streams, names a live bookmark and confirms both clocks advance. Unit tests also exercise missing text, repeated analysis, changed media, changed timestamps, malformed labels and verification of a backup with names. No user recordings are needed.

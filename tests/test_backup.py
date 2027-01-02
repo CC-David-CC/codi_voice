@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from codi_voice import (
     archive,
     audio,
+    bookmark_names,
     engine,
     evidence,
     paths,
@@ -154,6 +155,27 @@ class Projects(unittest.TestCase):
             backup.create(library, key, self.root / "twice.codi", self.password, self.stop)
             self.assertEqual(library.recover(), set())
             self.assertEqual(len(list(receiver.iterdir())), 4)
+
+    def test_names_travel_with_recording_and_rebind_to_new_take(self):
+        folder = projects.resolve_link(self.doc["links"][0]).parent
+        marks, warn = bookmark_names.read(folder)
+        self.assertFalse(warn)
+        bookmark_names.rename(folder, marks[1], "Neural networks · 研究")
+        self.make()
+        verified = self.unlocked()
+        self.assertNotIn("Neural networks".encode(), self.out.read_bytes())
+        key = self.restore(verified)
+        restored = projects.resolve_link(self.store.read(key)["links"][0]).parent
+        after, warn = bookmark_names.read(restored)
+        self.assertFalse(warn)
+        self.assertNotEqual(after[1].take, marks[1].take)
+        self.assertEqual(after[1].label, "Neural networks · 研究")
+        self.assertEqual(after[1].when("Microphone"), 1.75)
+        for invalid in ({"0": "A"}, {"3": "Z"}, {"2": "A\nB"}, {"2": True}, [], None):
+            data = verified.index.manifest
+            data["recordings"][0]["labels"] = invalid
+            with self.assertRaises(schema.Invalid):
+                schema.manifest(data)
 
     def test_interrupted_take_and_track_bookmarks_survive_restore(self):
         first = projects.resolve_link(self.doc["links"][0]).parent

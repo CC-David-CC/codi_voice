@@ -45,6 +45,7 @@ Choose **Settings → Reading** for larger text, high contrast or reduced motion
 | **F6**, **Tab** | Move between sections or individual controls. Add **Shift** to go back. |
 | **Ctrl++**, **Ctrl+−**, **Ctrl+0** | Change reading size for this session or restore the saved setting. Text areas go up to 200% and the native terminal up to 150%. |
 | **Ctrl+F** in Meeting | Find words and timestamps |
+| **Ctrl+Shift+F** in Meeting | Search passages and bookmarks across projects |
 | **F7**, **F9** in Meeting | Choose the next note or the next linked timestamp. Add **Shift** for the previous one. |
 | **Alt+Enter**, **Alt+S** in Meeting | Play the selected source or edit the speaker on the current transcript line |
 | **Arrows** in the Screen preview | Move the marker. Add **Shift** for a finer step. **Enter** opens a separate click review. **Esc** cancels. |
@@ -99,7 +100,7 @@ Start Codi while your editor is active or enable the optional hold shortcut belo
 2. Select **Meeting**. For an in-person meeting or class, use just the microphone. For a Teams or hybrid call, check **Include computer sound**. Codi then saves a second track containing everything played on the selected output, including other apps and notifications. Headphones help keep playback out of the microphone.
 3. Leave **Label speakers** on. Choose **Auto** or the number of people who will actually speak into the microphone. For a class of seven speakers, choose **7**. If you are alone on your end of a Teams call, choose **1**. Remote speakers on a separate computer track always use Auto. The number also applies to a WAV you open.
 4. Tap **Record meeting**. Confirm the devices and estimated time. Changing a device here affects just this take. With permission, tap **Test levels**, speak and play call audio. Each source gets its own reading for eight seconds. The check discards the samples and saves no file. **Heard sound** can include background noise. If you see **Little sound** or **Clipping**, check the mute button, placement and input volume. Reconnect missing devices and tap **Refresh devices**.
-5. Tap **Start recording** and wait for **Listening**. Use **Pause** to discard incoming audio until you resume. The microphone stream stays open. **Bookmark** saves the current playback position. The timer shows recorded time and the shorter of remaining storage or the four-hour limit. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
+5. Tap **Start recording** and wait for **Listening**. Use **Pause** to discard incoming audio until you resume. The microphone stream stays open. **Bookmark** saves the current playback position immediately. To name the latest bookmark, tap the pencil. Naming it leaves the recording running. You can name it later too. The timer shows recorded time and the shorter of remaining storage or the four-hour limit. Tap **Finish** to run speaker analysis and transcription locally. An underlined time plays eight seconds of the original source. Tap a speaker label to name them throughout the transcript, change just that line, or mark a new speaker. **Speaker names** edits everyone together. A blank name restores the number.
 6. Use **Find** or **Ctrl+F** to jump to a word, name or timestamp. Check the words and speakers against the recording. Choose **Make notes** to index the transcript. Tap an underlined excerpt to hear the original passage and some surrounding conversation. **Save** lets you choose which text to export.
 
 ![Optional sound check on the Ally with a test microphone and a quiet call channel](docs/soundcheck.png)
@@ -117,6 +118,18 @@ Use **Find → Unclear** to step through uncertain speaker labels and **Check au
 Select a passage and tap **Save** to start with just those words. With no selection, Meeting starts with the categorized quotations if available, otherwise the transcript. Personal notes are always optional. In Talk and Screen the initial choice is the latest answer, or your draft if there’s no answer. Earlier exchanges, the last question and a separate draft are optional.
 
 Use **Review text** to see exactly what will be written. If you use speaker numbers, check the copy for names in spoken words, selections and free text. Edit or remove anything sensitive in the preview. These edits do not change the project. **Choose file** saves an unencrypted UTF-8 copy under a new name. Existing files stay intact. To preserve the original audio, interactive references and revisions together, use [a project backup](docs/backups.md).
+
+### Find a passage weeks later
+
+In **Meeting → Projects → Find passage** or with **Ctrl+Shift+F**, an empty search shows bookmarks. Search for a name like “neural networks”, words from a line, a speaker or a category. **Bookmarks only** filters out direct transcript matches. A project title can also find its bookmarks. **Projects** itself searches titles, personal notes, categorized notes and transcripts.
+
+![A saved classroom bookmark, nearby speech and the original track on the compact screen](docs/find-passage.png)
+
+Each result names the track, meeting and date. A two-track bookmark has one result per recorded source. Choose **From here** to start at its saved time, or **Play context** to include up to six seconds before it. The preview shows a matching or nearby line within 12 seconds on that track. Check the recording before relying on the text. A direct transcript result starts from the line time instead. **Open passage** highlights that line without copying the text.
+
+**Name bookmark** changes the searchable label for this recording wherever it is used. The name stays with the WAV even when recognition is pending, failed, corrected or repeated. Clear the name to keep just the position. Names follow audio retention and are included in backups. Search reads the current saved revisions, shows up to 3,000 results from recently updated projects, and saves no query history. A label is useful even if the recognizer missed the actual phrase.
+
+For recordings you plan to keep, check **Settings → Recordings** and any fixed retention period before starting. Personal Meeting audio defaults to **Until I delete it**. Use **Projects → Backups** to put a verified independent copy on another drive. File identity checks use local file metadata. Keep originals intact and use backup and restore to move a linked project.
 
 ### Return to a meeting
 

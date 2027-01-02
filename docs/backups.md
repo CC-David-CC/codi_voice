@@ -12,7 +12,7 @@ Use **Meeting → Projects → Backups**. Open the project you want first. A bac
 
 ## What leaves the working library
 
-The file contains the meeting title, original WAV tracks, bookmarks, capture warnings, timestamps, saved texts, evidence, personal notes and revisions. This includes earlier corrections and any data embedded in a WAV, such as metadata from an imported file. User-selected audio can contain material from outside a meeting. Check permission to retain and transfer it.
+The file contains the meeting title, original WAV tracks, bookmark times and names, capture warnings, timestamps, saved texts, evidence, personal notes and revisions. This includes earlier corrections and any data embedded in a WAV, such as metadata from an imported file. User-selected audio can contain material from outside a meeting. Check permission to retain and transfer it.
 
 Codi omits account settings, other projects, live work, unsaved transcription progress, program options and local file references. Words you typed or recorded can still contain private information such as paths. The backup filename, size and filesystem timestamps remain visible. Choose a neutral name. A selected destination can be a synced or network-mounted directory.
 
@@ -24,7 +24,7 @@ The receiving library sets a new audio deadline using its own settings and any f
 
 Allow the full file size for verification and roughly another copy for restore, plus at least 128 MiB headroom per volume. The actual database size depends on history and paths. Check drive limits and local free space. Restoring a large backup can take longer than saving it.
 
-Use Codi 0.20 or later on the receiving computer to read separate track bookmarks, sleep warnings and multiple sentence quotations. Earlier whole-turn citations and single-position bookmarks remain readable. Older readers may reject newer records.
+Use Codi 0.26 or later on the receiving computer for named bookmarks. Unnamed bookmarks remain supported. Use Codi 0.20 or later to read separate track bookmarks, sleep warnings and multiple sentence quotations. Earlier whole-turn citations and single-position bookmarks remain readable. Older readers may reject newer records.
 
 Version 1 supports up to 16 GiB of unencrypted content, 256 saved takes, 4,096 revisions, 32 MiB per serialized revision, 1 GiB of revision history and 50,000 links and note references each per revision. A single text field is capped at 8,388,608 characters. Each track must meet the app's PCM WAV and four-hour limits. Incomplete recordings, unavailable originals and unreadable history can prevent a complete backup. Use **Save** for the current text and preserve any remaining audio separately.
 

@@ -8,7 +8,18 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
-from . import archive, audio, backup_view, engine, evidence, policy, presence, project_lists, projects
+from . import (
+    audio,
+    backup_view,
+    bookmark_names,
+    engine,
+    evidence,
+    policy,
+    presence,
+    project_lists,
+    projects,
+    research_view,
+)
 from .ui_parts import add, button, column, confirm, dialog, editor, label, pad, put, read, row
 
 
@@ -354,6 +365,7 @@ def show_library(w, state, dlg, body, ok):
     query = add(line, Gtk.SearchEntry(), True)
     query.set_placeholder_text("Search meeting names, transcripts and notes")
     query.set_name("transcript-find")
+    add(line, button("Find passage", lambda: accept("research", query.get_text()), style="key"))
     add(line, button("New", lambda: accept("new"), "list-add-symbolic"))
 
     def forget():
@@ -459,15 +471,30 @@ def show_library(w, state, dlg, body, ok):
             description = job["message"] or job["state"]
             if warnings and warnings[0] not in description:
                 description = warnings[0] + " · " + description
+            try:
+                marks, issues = bookmark_names.read(next(iter(tracks.values())).parent)
+            except OSError, ValueError, RecursionError:
+                marks, issues = [], True
+            if issues:
+                description += " · Check bookmarks"
             for source, path in tracks.items():
                 link = dict(
                     source=source, path=str(path), take=job["take"], file=projects.fingerprint(path)
                 )
                 rows.append((f"{source} · {job['folder']}", description, (link, 0, None)))
-                for n, at in archive.cues(path.parent, source):
-                    rows.append(
-                        (f"Bookmark {n} · {audio.stamp(at)}", f"{source} · {job['folder']}", (link, at, 20))
-                    )
+                for mark in marks:
+                    at = mark.when(source)
+                    if at is not None:
+                        cue = f"Bookmark {mark.number} · {audio.stamp(at)}"
+                        if mark.label:
+                            cue += " · " + mark.label
+                        rows.append(
+                            (
+                                cue,
+                                f"{source} · {job['folder']}",
+                                (dict(link, bookmark=at), max(0, at - 6), 24),
+                            )
+                        )
         return rows
 
     def show_clips(rows):
@@ -636,6 +663,8 @@ def finish_library(w, state, action):
     elif action[0] == "open":
         if state.load(action[1]):
             w.info("Opened the saved meeting.")
+    elif action[0] == "research":
+        research_view.find(w, action[1])
     elif action[0] == "new":
         state.new()
     elif action[0] == "forget":
@@ -653,4 +682,4 @@ def finish_library(w, state, action):
                 w.info("Restored the selected revision. All versions are in History.")
     elif action[0] == "play":
         source, at, length = action[1:]
-        play(w, source, at, length, source["source"] + " · " + audio.stamp(at))
+        play(w, source, at, length, source["source"] + " · " + audio.stamp(source.get("bookmark", at)))

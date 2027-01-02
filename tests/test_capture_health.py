@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-from codi_voice import archive, audio, diarize, paths
+from codi_voice import archive, audio, bookmark_names, diarize, paths
 from codi_voice.capture_state import RESERVE, Controls, Health
 
 
@@ -100,6 +100,36 @@ class RecordingHealth(unittest.TestCase):
         (self.folder / "bookmarks.json").write_text(json.dumps(data))
         self.assertEqual(archive.cues(self.folder, audio.MIC), [(1, 1.25), (5, 5), (6, 3.5)])
         self.assertEqual(archive.cues(self.folder, audio.PLAYBACK), [(1, 1.25), (5, 5)])
+
+    def test_optional_names_survive_new_marks_and_never_move_to_another_time(self):
+        self.state.prepare(self.folder, [audio.MIC])
+        self.state.positions = {audio.MIC: 24.6}
+        self.state.bookmark()
+        [one], failed = bookmark_names.read(self.folder)
+        self.assertFalse(failed)
+        bookmark_names.rename(self.folder, one, "  Neural networks  ")
+        with self.assertRaises(ValueError):
+            bookmark_names.rename(self.folder, one, "Stale selection")
+        self.state.positions = {audio.MIC: 27.1}
+        self.state.bookmark()
+        [first, second], failed = bookmark_names.read(self.folder)
+        self.assertEqual(first.label, "Neural networks")
+        self.assertEqual(second.label, "")
+        self.assertEqual(first.when(), 24.6)
+        self.assertFalse(failed)
+        bookmark_names.rename(self.folder, second, "Precise weights")
+        for wrong in ("bad\ninput", "x" * 101):
+            with self.assertRaises(ValueError):
+                bookmark_names.rename(self.folder, first, wrong)
+        paths.write_private(self.folder / "bookmarks.json", "[1.5,27.1]")
+        marks, failed = bookmark_names.read(self.folder)
+        self.assertTrue(failed)
+        self.assertEqual([m.label for m in marks], ["", ""])
+        self.assertEqual(archive.bookmarks(self.folder), [1.5, 27.1])
+        with self.assertRaises(ValueError):
+            bookmark_names.rename(self.folder, first, "No")
+        with self.assertRaises(ValueError):
+            archive.checked_files(self.folder)
 
     def test_stall_on_one_track_does_not_stop_the_other(self):
         fake = MagicMock()

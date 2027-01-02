@@ -7,9 +7,10 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from gi.repository import Gio, GLib
+from gi.repository import Gio, GLib, Gtk
 
-from codi_voice import archive, audio, paths, policy, presence, shared, soundcheck, window
+from codi_voice import archive, audio, bookmark_names, paths, policy, presence, shared, soundcheck, window
+from tests.access_ui import children, fits
 from tests.device_check import streams
 
 
@@ -106,6 +107,33 @@ def check(app, pump, activate):
             started = w.capture_state.positions.copy()
             assert set(started) == {audio.MIC, audio.PLAYBACK}
             w.bookmark()
+            assert w.name_mark.is_sensitive()
+            opened = []
+
+            def name():
+                for dlg in Gtk.Window.list_toplevels():
+                    if (
+                        isinstance(dlg, Gtk.Dialog)
+                        and dlg.get_title() == "Name bookmark"
+                        and dlg.get_visible()
+                    ):
+                        matches = [x for x in children(dlg) if isinstance(x, Gtk.Entry)]
+                        matches[0].set_text("Neural networks")
+                        try:
+                            fits(dlg)
+                            opened.append(len(streams("source-outputs")))
+                        finally:
+                            dlg.response(Gtk.ResponseType.OK)
+                        return False
+                return True
+
+            GLib.timeout_add(350, name)
+            w.name_mark.clicked()
+            assert opened == [2]
+            [mark], issue = bookmark_names.read(w.capture_state.folder)
+            assert not issue and mark.label == "Neural networks"
+            assert all(w.capture_state.positions[k] > started[k] for k in started)
+            print("Verified naming a bookmark during two-track capture kept both streams advancing.")
             assert len(streams("source-outputs")) == 2
             send(True)
             until(lambda: all(w.capture_state.positions[k] > v + 1.1 for k, v in started.items()))

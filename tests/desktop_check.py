@@ -184,6 +184,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_RESEARCH"):
+        from tests import research_ui
+
+        research_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for passage search")
+        return
     if os.getenv("CODI_TEST_EXPORT"):
         from tests import export_ui
 

@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import archive, audio, paths, policy, projects, sealed, wave_io
+from . import archive, audio, bookmark_names, paths, policy, projects, sealed, wave_io
 from . import backup_schema as schema
 from .engine import check
 
@@ -77,6 +77,14 @@ def source(job):
             stopped=info.get("stopped", {}),
             end=info.get("end", ""),
         )
+        if bookmark_names.FILE in files:
+            names = bookmark_names.decode(
+                archive.read_metadata(folder / bookmark_names.FILE, bookmark_names.LIMIT),
+                job["take"],
+                marks,
+            )
+            if names:
+                summary["labels"] = names
         result = Take(folder, info, files, recording.tracks, recording.lengths, summary)
         result.unchanged()
         return result
@@ -318,10 +326,14 @@ def materialize(store, token, verified, days, stop, report):
                 pass
         if take["marks"]:
             paths.write_private(folder / "bookmarks.json", json.dumps(take["marks"], separators=(",", ":")))
+        if take.get("labels"):
+            data = bookmark_names.payload(info["id"], take["labels"], take["marks"])
+            paths.write_private(folder / bookmark_names.FILE, json.dumps(data, ensure_ascii=False) + "\n")
         info.update(
             status="imported",
             finished=time.time(),
             original_time=take["created"],
+            originals=archive.originals(folder),
             sources=take["sources"],
             stopped=take["stopped"],
             end=take["end"],

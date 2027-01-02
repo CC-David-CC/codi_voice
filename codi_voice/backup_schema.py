@@ -12,7 +12,7 @@ import struct
 import wave
 from dataclasses import dataclass
 
-from . import archive, audio, config, evidence, speakers, wave_io
+from . import archive, audio, bookmark_names, config, evidence, speakers, wave_io
 from .engine import check
 
 SOURCES = (audio.MIC, audio.PLAYBACK, "Recording")
@@ -69,7 +69,9 @@ def manifest(data):
     ensure(data["revisions"] or data["recordings"])
     ids = set()
     for take in data["recordings"]:
-        exact(take, "id", "created", "marks", "tracks", "sources", "stopped", "end")
+        ensure(isinstance(take, dict))
+        optional = ["labels"] if "labels" in take else []
+        exact(take, "id", "created", "marks", "tracks", "sources", "stopped", "end", *optional)
         uid = take["id"]
         ensure(identifier(uid) and uid not in ids and date(take["created"]))
         ids.add(uid)
@@ -94,6 +96,11 @@ def manifest(data):
             items(take["marks"], 50000) and all(archive.valid_mark(mark, tracks) for mark in take["marks"])
         )
         ensure(len(json.dumps(take["marks"], separators=(",", ":"))) <= 1024**2)
+        if "labels" in take:
+            try:
+                bookmark_names.payload(uid, take["labels"], take["marks"])
+            except ValueError:
+                raise Invalid() from None
     return data
 
 

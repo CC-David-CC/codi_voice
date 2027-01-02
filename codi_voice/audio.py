@@ -97,8 +97,15 @@ def recording_report(directory):
             continue
         size += file.stat().st_size
         issue = lost.get(label)
+        original = None
+        if "originals" in state:
+            saved = state["originals"]
+            original = saved.get(label) if isinstance(saved, dict) else None
+            if not original or original != archive.fingerprint(file):
+                warnings.append(f"{label} changed since recording")
+                continue
         try:
-            with wave_io.decoded(file) as stream:
+            with wave_io.decoded(file, expected=original) as stream:
                 seconds = stream.getnframes() / stream.getframerate()
         except OSError, EOFError, wave.Error, ValueError:
             warnings.append(f"{label} unreadable")

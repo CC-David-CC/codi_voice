@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from gi.repository import Gdk, Gtk
 
-from . import meeting_view, policy, speakers
+from . import meeting_view, policy, research_view, speakers
 from .ui_parts import add, button, column, label, pad, read, row
 
 CTRL = Gdk.ModifierType.CONTROL_MASK
@@ -140,6 +140,7 @@ def shortcuts(w):
     pair("Ctrl+Enter", "Use the main action in the current mode")
     add(entries, label("Meeting", "recorded"))
     pair("Ctrl+F", "Find a word or timestamp")
+    pair("Ctrl+Shift+F", "Find passages and bookmarks across meetings")
     pair("F7   ·   Shift+F7", "Next or previous note, or a timestamp if there are no notes")
     pair("F9", "Next linked timestamp. Add Shift for the previous one.")
     pair("Alt+Enter", "Play the selected note or the transcript line at the caret")
@@ -203,6 +204,9 @@ def shortcut(w, event):
                     w.draft.grab_focus()
     elif modifiers == CTRL and key == Gdk.KEY_comma:
         w.preferences()
+    elif w.mode == "Meeting" and modifiers == CTRL | SHIFT and key in (Gdk.KEY_f, Gdk.KEY_F):
+        w.reader.close()
+        research_view.find(w)
     elif w.mode == "Meeting" and key in (Gdk.KEY_F7, Gdk.KEY_F9) and modifiers in (0, SHIFT):
         seek(w, -1 if modifiers & SHIFT else 1, key == Gdk.KEY_F9)
     elif w.mode == "Meeting" and modifiers == ALT and key in RETURN:
