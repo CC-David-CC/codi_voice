@@ -18,11 +18,11 @@ from . import (
     desktop,
     dictation,
     engine,
-    evidence,
     insertion,
     markers,
     meeting_view,
     navigation,
+    note_view,
     partial,
     paths,
     policy,
@@ -662,6 +662,8 @@ class VoiceWindow(Gtk.ApplicationWindow):
             if self.settings.warning
             else self.talk.memory.warning
             if mode == "Talk" and self.talk.memory.warning
+            else "Tap Resume notes to continue from the last saved part."
+            if mode == "Meeting" and self.meetings.notes_pending
             else "This profile allows typed input only."
             if not policy.allowed("microphone")
             else "Microphone audio is saved locally in Recordings."
@@ -801,7 +803,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
                 "Dictate": "Paste back",
                 "Screen": "Ask locally" if self.frame else "Choose and ask",
                 "Talk": "Ask locally",
-                "Meeting": "Make notes",
+                "Meeting": "Resume notes" if self.meetings.notes_pending else "Make notes",
             }[mode]
         )
         self.primary.set_visible(mode != "Dictate" or policy.allowed("paste"))
@@ -1217,26 +1219,7 @@ class VoiceWindow(Gtk.ApplicationWindow):
             if self.mode == "Dictate":
                 self.paste_back()
             elif self.mode == "Meeting":
-                if self.meetings.recovery or not self.meetings.flush():
-                    return
-                text = read(self.draft)
-                links = self.names.snapshot()
-
-                def done(answer):
-                    self.notes, self.meetings.evidence = answer
-                    self.refresh()
-                    if self.meetings.flush("Generated notes"):
-                        self.info(
-                            "Tap an underlined item to hear its source. Review categories and wording."
-                        )
-
-                self.run_job(
-                    "Indexing this meeting locally…",
-                    lambda stop, progress: evidence.generate(
-                        self.backend, text, links, stop, cpu=self.options["cpu"], progress=progress
-                    ),
-                    done,
-                )
+                note_view.start(self)
             else:
                 self.ask_local()
 

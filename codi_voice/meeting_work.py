@@ -32,6 +32,7 @@ class Meetings:
         self.previous_notes = None
         self.review_source = None
         self.memo = ""
+        self.notes_pending = False
         self.dirty = False
         self.open_dialog = False
         self.recovered = []
@@ -109,6 +110,9 @@ class Meetings:
         if self.loading or self.recovery or self.owner.mode != "Meeting":
             return
         self.dirty = True
+        if self.notes_pending:
+            self.notes_pending = False
+            self.owner.primary.set_label("Make notes")
         if self.evidence:
             # Only a surviving original utterance can inherit a review decision.
             self.previous_notes = self.review_source
@@ -151,7 +155,8 @@ class Meetings:
         if not self.key and not any(doc.values()):
             return True
         try:
-            self.store.save(self.ensure(), doc, reason)
+            if self.store.save(self.ensure(), doc, reason):
+                self.notes_pending = False
             self.dirty = False
             return True
         except ValueError as exc:
@@ -160,6 +165,14 @@ class Meetings:
         except OSError, sqlite3.Error:
             self.owner.info("Could not save this meeting. Check storage or export your text.")
             return False
+
+    def check_notes(self):
+        self.notes_pending = False
+        if self.key and not self.recovery:
+            try:
+                self.notes_pending = bool(self.store.note_status(self.key))
+            except OSError, sqlite3.Error:
+                pass
 
     def load(self, key):
         try:
@@ -191,6 +204,7 @@ class Meetings:
             self.previous_notes = None
             self.memo = doc["memo"]
             self.dirty = False
+            self.check_notes()
             w.finder.close()
             w.refresh()
         finally:

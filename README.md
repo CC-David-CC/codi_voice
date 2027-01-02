@@ -123,6 +123,12 @@ Codi reopens the last meeting when you return to **Meeting**. **New** starts a s
 
 Codi suggests key points, decisions, action items and open questions using the local model and English phrases such as “I’ll bring” and “We agreed”. It can miss assignments or flag an answered question. It never assigns work to another app. Each item quotes the editable transcript. Several quotes may replay the same original passage. Codi has no separate audio timing for each sentence. Check wording and speaker names against the recording. A typed passage appears as **Text only**.
 
+If you stop **Make notes** or the app closes during a long meeting review, **Resume notes** uses finished parts of that saved version. A new transcript or notes revision clears old progress. After a storage error, check available space and retry. The existing notes stay in place until the new version is saved.
+
+When you already have notes, review changes alongside **Current notes**. **Add quotations** keeps existing categories, including your manual assignments. New suggestions can include material you previously removed. To see the whole proposed replacement, select **Replace current quotations and categories**. Use **Cancel** to keep your earlier work. Personal notes stay separate.
+
+![Preview the new quotations without replacing earlier decisions](docs/note-additions.png)
+
 Small corrections to a single statement can update its quotation. After larger changes, check **Review** for missing categories. A changed sentence in a multi-sentence passage may need to be added again. **History** retains earlier revisions.
 
 A one-time assistant reply about a meeting opens separately. **Add to personal notes** saves it with the assistant’s name and an unverified label. It has no audio link.
@@ -141,7 +147,7 @@ A one-time assistant reply about a meeting opens separately. **Add to personal n
 
 ![Reviewing an encrypted project before restoring a new copy](docs/restore.png)
 
-The backup includes the saved tracks, their bookmarks, earlier text and names, notes and revision history. This can include information you removed from the latest transcript. Transcription progress, other projects, sign-ins and preferences stay on the original computer. Missing or changed originals can block a complete backup. You can still use **Save** for the current text.
+The backup includes the saved tracks, their bookmarks, earlier text and names, notes and revision history. This can include information you removed from the latest transcript. Unfinished transcription and note progress, other projects, sign-ins and preferences stay on the original computer. Missing or changed originals can block a complete backup. You can still use **Save** for the current text.
 
 The receiving library creates a new project with its own recordings. Restored working files use ordinary local storage. The receiving device's retention setting applies to the new audio. Project deletion and audio expiry do not remove separate backup files. See the [backup guide](docs/backups.md) for space requirements, limits and recovery.
 
@@ -330,7 +336,7 @@ If an assistant is unavailable, start it with `qcodex-pilot app-server daemon st
 - For a proposed click, Codi looks for one nearby matching label with local OCR. An uncertain result requires tapping the image. Check the red marker even when a label matched. One confirmation permits one click. If the window or image changes, capture again. Animated windows may be rejected. X11 does not provide a secure input boundary.
 - Paste uses the system clipboard and checks the foreground window. In recognized terminals Codi flattens line breaks and sends Ctrl+Shift+V. The draft clears after the shortcut is sent. The target application can still reject a paste. The paste shortcut never sends Enter. Review the destination and text, especially when using a terminal. Clipboard managers can retain copied data.
 - Meeting capture and WAV imports support up to four hours. Other microphone turns are limited to three minutes. Hands-free Talk stops earlier on silence. Timestamps are estimates. Check names, figures and decisions against the audio.
-- Meeting transcripts, speaker names, revisions, notes and unfinished work are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Short recognition clips and temporary Whisper timing output use anonymous memory files. A crash can leave a temporary link in the private cache. Swap, hibernation, crash reports, exports, clipboard managers and assistant history have separate retention behavior.
+- Meeting transcripts, speaker names, revisions, notes and unfinished work including note selection positions and categories are saved unencrypted in `~/.local/share/codi-voice/meetings/projects.sqlite3` with user-only permissions. Audio retention does not erase text. Use **Projects → Delete** for the project and **Recordings → Trash** for audio. Text drafts and local answers outside Meeting live in memory unless optional Talk history is on. The original microphone audio is retained separately. Short recognition clips and temporary Whisper timing output use anonymous memory files. A crash can leave a temporary link in the private cache. Swap, hibernation, crash reports, exports, clipboard managers and assistant history have separate retention behavior.
 
 ## Components
 

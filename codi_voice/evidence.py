@@ -201,27 +201,48 @@ def batches(lines, limit=7200):
 
 AGREEMENT = re.compile(
     r"(?i)^(?:we|(?:the )?(?:team|group|committee|board)) "
-    r"(?:agreed(?: to| on| that)?|decided|approved|voted to|chose|selected|adopted)\b"
+    r"(?:agreed(?: to| on| that)?|decided|approved|voted (?:to|against|for)|chose|selected|adopted|rejected|ratified)\b"
 )
 ASSIGNMENT = re.compile(
-    r"^(?:(?:I|[Ww]e|[Yy]ou|[Tt]hey|[Ss]he|[Hh]e|(?:[A-Z]\w*\.? ){0,2}[A-Z]\w*)"
-    r"(?:'ll| will| agreed to| promised to| committed to)|[Ii]'m going to|[Ww]e're going to) "
+    r"^(?:I|[Ww]e|[Yy]ou|[Tt]hey|[Ss]he|[Hh]e|(?:[A-Z][\w'-]*\.? ){0,2}[A-Z][\w'-]*)"
+    r"(?:'ll| will| agreed to| promised to| committed to|(?:'m|'s|'re| am| is| are) going to) "
     r"(?i:bring|send|book|email|schedule|finish|file|submit|make|write|ask|call|prepare|review|"
     r"check|update|fix|test|run|draft|publish|deliver|verify|sign|order|share|take|contact|"
-    r"upload|follow up|find|confirm|report|organize|collect|arrange|implement|coordinate)\b"
+    r"upload|follow up|find|confirm|report|organize|collect|arrange|implement|coordinate|"
+    r"reserve|present|compile|distribute|revise|request|provide|research|chair|host|lead)\b"
+)
+QUESTION = re.compile(
+    r"(?i)^(?:(?:who|when|where|how|what|which)\s+(?:will|can|should|is going to|owns|still needs)\b"
+    r"|(?:what time|how many|how much|which day|what remains|what else do we need)\b)"
+)
+CAUTION = re.compile(
+    r"(?i)\b(?:may(?!\s+\d)|depending on|provided that|subject to|in case|tentatively|suggested|"
+    r"proposed|hypothetically|supposed to|would like|were to|considering|whether|"
+    r"heard|said|quoted|for example|in the past)\b"
+)
+DECISION_CUE = re.compile(
+    r"(?i)\b(?:agreed|agreement|decided|decision|approved|authorized|passed|ratified|resolved|"
+    r"voted|picked|chosen|chose|selected|adopted|rejected|settled|confirmed|finalized|accepted)\b"
+)
+TASK_CUE = re.compile(
+    r"(?i)\b(?:will|must|assigned|agreed to|committed to|promised to|going to|responsible for|"
+    r"owns|action item|to do|due by|please)\b|'ll\b"
 )
 
 
 def classify(quote, suggested):
     line = quote.replace("’", "'")
     if "?" in line:
-        if line.endswith("?") and suggested in ("Action items", "Decisions", "Open questions"):
+        if line.endswith("?") and (
+            QUESTION.match(line) or suggested in ("Action items", "Decisions", "Open questions")
+        ):
             return "Open questions"
         return "Key points" if suggested else None
     if suggested == "Open questions":
         suggested = "Key points"
     if (
         UNSURE.search(line)
+        or CAUTION.search(line)
         or line.startswith(("'", '"', "“", "‘"))
         or re.match(r"(?i)^(?:can|shall|will|is|do|did|have|what|when|how|who|why|where)\b", line)
     ):
@@ -230,6 +251,10 @@ def classify(quote, suggested):
         return "Decisions"
     if ASSIGNMENT.match(line):
         return "Action items"
+    if suggested == "Decisions" and not DECISION_CUE.search(line):
+        return "Key points"
+    if suggested == "Action items" and not TASK_CUE.search(line):
+        return "Key points"
     return suggested
 
 
@@ -281,17 +306,27 @@ def choose(model, part, stop, cpu):
             yield section, item
 
 
-def generate(model, text, links, stop, cpu=False, progress=None):
+def generate(model, text, links, stop, cpu=False, progress=None, *, checkpoint=None):
     groups = defaultdict(list)
     chunks = list(batches(passages(text, links)))
     for i, part in enumerate(chunks, 1):
         check(stop)
-        if progress:
-            progress(f"Checking sources · {i} of {len(chunks)}")
-        for section, source in choose(model, part, stop, cpu):
+        result = checkpoint.get(i, part) if checkpoint else None
+        if result is None:
+            if progress:
+                progress(f"Checking sources · {i} of {len(chunks)}")
+            result = list(choose(model, part, stop, cpu))
+            check(stop)
+            if checkpoint:
+                checkpoint.put(i, part, result)
+        elif progress and (i == 1 or i == len(chunks) or i % 10 == 0):
+            progress(f"Using saved selections · {i} of {len(chunks)}")
+        for section, source in result:
             groups[section].append(source)
     check(stop)
     if not groups:
+        if checkpoint:
+            checkpoint.discard()
         raise ValueError("No supporting lines were selected. Review the transcript or add your own notes.")
     return render(groups)
 
@@ -303,6 +338,21 @@ def reviewed(rows, categories):
         if title in SECTIONS:
             groups[title].append(entry)
     return render(groups)
+
+
+def combine(before, suggested):
+    """Keep current selections, including whole turns saved by older versions."""
+    current = before["evidence"]
+    preserved = (before["notes"], current)
+    if before["notes"] and not current:
+        return ("", []), preserved
+    rows = list(passages(before["text"], before["links"], current))
+    available = {key(row) for row in rows}
+    prior = {key(item): item["category"] for item in current}
+    additions = {key(s): s["category"] for s in suggested if key(s) in available and key(s) not in prior}
+    if not additions:
+        return ("", []), preserved
+    return reviewed(rows, additions), reviewed(rows, prior | additions)
 
 
 def render(groups):

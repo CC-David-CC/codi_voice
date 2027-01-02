@@ -575,6 +575,7 @@ def show_library(w, state, dlg, body, ok):
         if new_title:
             store.clean_title(new_title)
         store.save(state.ensure(), updated, "Edited notes", title=new_title)
+        state.check_notes()
         state.memo = updated["memo"]
         w.notes, state.evidence = updated["notes"], updated["evidence"]
         state.review_source = updated if state.evidence else None

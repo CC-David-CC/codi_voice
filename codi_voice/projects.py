@@ -272,6 +272,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS progress(
                 job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, key TEXT, data BLOB,
                 PRIMARY KEY(job,key));
+            CREATE TABLE IF NOT EXISTS note_progress(
+                project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL REFERENCES revisions(id) ON DELETE CASCADE,
+                part INTEGER NOT NULL, signature TEXT NOT NULL, data BLOB NOT NULL,
+                PRIMARY KEY(project,part));
             """)
         self.path.chmod(0o600)
 
@@ -356,11 +361,17 @@ class Store:
                         continue
                 yield dict(row)
 
-    def save(self, key, doc, reason="Edited", job=None, summary="", *, title=None):
+    def save(self, key, doc, reason="Edited", job=None, summary="", *, title=None, note_revision=None):
         packed = pack(doc, canonical=True)
         now = time.time()
         with self.session() as db:
             db.execute("BEGIN IMMEDIATE")
+            if note_revision is not None:
+                if not db.execute(
+                    "SELECT 1 FROM projects WHERE id=? AND latest=?", (key, note_revision)
+                ).fetchone():
+                    raise ValueError("This meeting changed. Reopen it before making notes.")
+                db.execute("DELETE FROM note_progress WHERE project=?", (key,))
             if title is not None:
                 if job:
                     raise ValueError("A transcription cannot rename the meeting.")
@@ -394,8 +405,17 @@ class Store:
                 "INSERT INTO revisions(project,created,reason,data) VALUES (?,?,?,?)",
                 (key, now, reason, packed),
             ).lastrowid
+            db.execute("DELETE FROM note_progress WHERE project=?", (key,))
             db.execute("UPDATE projects SET updated=?,latest=? WHERE id=?", (now, seq, key))
         return True
+
+    def note_status(self, key):
+        with self.session() as db:
+            return db.execute(
+                """SELECT count(*) FROM note_progress AS c
+                JOIN projects AS p ON p.id=c.project AND p.latest=c.revision WHERE p.id=?""",
+                (key,),
+            ).fetchone()[0]
 
     def read(self, key, revision=None):
         with self.session() as db:

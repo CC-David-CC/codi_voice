@@ -85,6 +85,28 @@ class Notes(unittest.TestCase):
             doc["notes"].replace("Morgan", "Rae"),
         )
 
+    def test_additive_review_preserves_existing_turn_and_speaker_link(self):
+        doc = meeting()
+        proposed = doc["evidence"]
+        rows = list(evidence.entries(doc["text"], doc["links"]))
+        doc["notes"], doc["evidence"] = evidence.reviewed(rows, {0: "Key points"})
+        additions, combined = evidence.combine(doc, proposed)
+        self.assertEqual(additions, ("", []))
+        self.assertEqual(combined, (doc["notes"], doc["evidence"]))
+        doc["text"] += "\nWho will host?"
+        new = list(evidence.passages(doc["text"], doc["links"]))[-1]
+        additions, combined = evidence.combine(doc, [*proposed, dict(new, category="Open questions")])
+        self.assertEqual(len(additions[1]), 1)
+        self.assertEqual(len(combined[1]), 2)
+        self.assertEqual(combined[1][0]["uid"], "first")
+        self.assertEqual(combined[1][1]["uid"], "")
+        self.assertTrue(evidence.verified(dict(doc, notes=combined[0], evidence=combined[1])))
+
+    def test_prior_unlinked_notes_need_an_explicit_replacement(self):
+        doc = meeting()
+        old = dict(doc, notes="Earlier free text", evidence=[])
+        self.assertEqual(evidence.combine(old, doc["evidence"]), (("", []), (old["notes"], [])))
+
     def test_single_line_correction_replacement_and_expansion(self):
         doc = meeting((LINES[1],))
         for new in ("I’ll never bring the cameras on Friday.", "Let’s do something else."):

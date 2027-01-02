@@ -184,6 +184,12 @@ def main():
     a = Gtk.Application(application_id="io.github.ccdavidcc.UITest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     a.register(None)
     setup_styles()
+    if os.getenv("CODI_TEST_NOTE_REVIEW"):
+        from tests import note_ui
+
+        note_ui.check(a, args.output, pump, activate, save_window)
+        print("Desktop smoke passed for meeting note recovery")
+        return
     if os.getenv("CODI_TEST_POLICY_CHANGE"):
         from tests import policy_ui
 
